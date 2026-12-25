@@ -1,2 +1,2 @@
 # core-data consumer proguard rules
--keep class com.momentiko.core.data.db.** { *; }
+-keep class com.peekit.core.data.db.** { *; }

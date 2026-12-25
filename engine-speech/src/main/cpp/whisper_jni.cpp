@@ -3,18 +3,70 @@
 #include <string>
 #include <vector>
 #include <android/log.h>
+#include <cctype>
 
-#if MOMENTIKO_HAS_WHISPER_CPP
+#if PEEKIT_HAS_WHISPER_CPP
 #include "whisper.h"
 #endif
 
-#define LOG_TAG "MomentikoWhisper"
+#define LOG_TAG "PeekitWhisper"
+
+#if PEEKIT_HAS_WHISPER_CPP
+static std::string encodeWords(whisper_context* ctx, int iSegment) {
+    const int nTokens = whisper_full_n_tokens(ctx, iSegment);
+    std::string words;
+    std::string current;
+    int64_t wordStart = -1;
+    int64_t wordEnd = -1;
+
+    auto flush = [&]() {
+        if (current.empty() || wordStart < 0) {
+            current.clear();
+            wordStart = -1;
+            wordEnd = -1;
+            return;
+        }
+        if (!words.empty()) words.push_back('\x1f');
+        words += std::to_string(wordStart) + "," + std::to_string(wordEnd) + "," + current;
+        current.clear();
+        wordStart = -1;
+        wordEnd = -1;
+    };
+
+    for (int t = 0; t < nTokens; ++t) {
+        const char* raw = whisper_full_get_token_text(ctx, iSegment, t);
+        if (raw == nullptr) continue;
+        std::string token(raw);
+        if (token.empty()) continue;
+        if (token[0] == '[' || token[0] == '<') continue; // special tokens
+        const int64_t t0 = whisper_full_get_token_t0(ctx, iSegment, t) * 10;
+        const int64_t t1 = whisper_full_get_token_t1(ctx, iSegment, t) * 10;
+        const bool startsNew = !token.empty() && std::isspace(static_cast<unsigned char>(token[0]));
+        std::string trimmed = token;
+        while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front()))) {
+            trimmed.erase(trimmed.begin());
+        }
+        if (trimmed.empty()) continue;
+        if (startsNew || current.empty()) {
+            flush();
+            current = trimmed;
+            wordStart = t0;
+            wordEnd = t1;
+        } else {
+            current += trimmed;
+            wordEnd = t1;
+        }
+    }
+    flush();
+    return words;
+}
+#endif
 
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
-Java_com_momentiko_engine_speech_WhisperCppBridge_nativeIsCompiled(JNIEnv*, jobject) {
-#if MOMENTIKO_HAS_WHISPER_CPP
+Java_com_peekit_engine_speech_WhisperCppBridge_nativeIsCompiled(JNIEnv*, jobject) {
+#if PEEKIT_HAS_WHISPER_CPP
     return JNI_TRUE;
 #else
     return JNI_FALSE;
@@ -22,12 +74,12 @@ Java_com_momentiko_engine_speech_WhisperCppBridge_nativeIsCompiled(JNIEnv*, jobj
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_momentiko_engine_speech_WhisperCppBridge_nativeInitContext(
+Java_com_peekit_engine_speech_WhisperCppBridge_nativeInitContext(
     JNIEnv* env,
     jobject,
     jstring modelPath
 ) {
-#if MOMENTIKO_HAS_WHISPER_CPP
+#if PEEKIT_HAS_WHISPER_CPP
     const char* path = env->GetStringUTFChars(modelPath, nullptr);
     whisper_context_params cparams = whisper_context_default_params();
     whisper_context* ctx = whisper_init_from_file_with_params(path, cparams);
@@ -42,12 +94,12 @@ Java_com_momentiko_engine_speech_WhisperCppBridge_nativeInitContext(
 }
 
 JNIEXPORT void JNICALL
-Java_com_momentiko_engine_speech_WhisperCppBridge_nativeFreeContext(
+Java_com_peekit_engine_speech_WhisperCppBridge_nativeFreeContext(
     JNIEnv*,
     jobject,
     jlong handle
 ) {
-#if MOMENTIKO_HAS_WHISPER_CPP
+#if PEEKIT_HAS_WHISPER_CPP
     if (handle != 0L) {
         whisper_free(reinterpret_cast<whisper_context*>(handle));
     }
@@ -57,7 +109,7 @@ Java_com_momentiko_engine_speech_WhisperCppBridge_nativeFreeContext(
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_momentiko_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
+Java_com_peekit_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
     JNIEnv* env,
     jobject,
     jlong handle,
@@ -66,7 +118,7 @@ Java_com_momentiko_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
     jint numThreads
 ) {
     jclass stringClass = env->FindClass("java/lang/String");
-#if MOMENTIKO_HAS_WHISPER_CPP
+#if PEEKIT_HAS_WHISPER_CPP
     if (handle == 0L || pcmData == nullptr) {
         return env->NewObjectArray(0, stringClass, nullptr);
     }
@@ -89,6 +141,7 @@ Java_com_momentiko_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
     params.suppress_blank = true;
     params.suppress_nst = true;
     params.translate = false;
+    params.token_timestamps = true;
 
     const char* langPtr = nullptr;
     if (language != nullptr) {
@@ -113,19 +166,20 @@ Java_com_momentiko_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
     const int langId = whisper_full_lang_id(ctx);
     const char* detectedLang = whisper_lang_str(langId);
 
-    // Format per entry: "startMs|endMs|noSpeechProb|language|text"
+    // Format: "startMs|endMs|noSpeechProb|language|text||wordStart,wordEnd,word;..."
     jobjectArray result = env->NewObjectArray(nSegments, stringClass, nullptr);
     for (int i = 0; i < nSegments; ++i) {
         int64_t t0Ms = whisper_full_get_segment_t0(ctx, i) * 10;
         int64_t t1Ms = whisper_full_get_segment_t1(ctx, i) * 10;
         float noSpeech = whisper_full_get_segment_no_speech_prob(ctx, i);
         const char* text = whisper_full_get_segment_text(ctx, i);
+        std::string words = encodeWords(ctx, i);
 
         std::string encoded = std::to_string(t0Ms) + "|" +
                               std::to_string(t1Ms) + "|" +
                               std::to_string(noSpeech) + "|" +
                               (detectedLang ? detectedLang : "und") + "|" +
-                              (text ? text : "");
+                              (text ? text : "") + "||" + words;
         jstring jEntry = env->NewStringUTF(encoded.c_str());
         env->SetObjectArrayElement(result, i, jEntry);
         env->DeleteLocalRef(jEntry);
