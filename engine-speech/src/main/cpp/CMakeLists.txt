@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(momentiko_whisper LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Enforce 16 KB ELF page alignment required by Android 15+ / Google Play
+add_link_options("-Wl,-z,max-page-size=16384")
+
+set(WHISPER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper.cpp")
+
+if(EXISTS "${WHISPER_SRC_DIR}/CMakeLists.txt")
+    message(STATUS "Momentiko: building bundled whisper.cpp from ${WHISPER_SRC_DIR}")
+    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
+    set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
+    set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+    set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
+    set(GGML_METAL OFF CACHE BOOL "" FORCE)
+    set(GGML_CUDA OFF CACHE BOOL "" FORCE)
+    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+    add_subdirectory("${WHISPER_SRC_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/whisper_build")
+    add_library(momentiko_whisper SHARED whisper_jni.cpp)
+    target_compile_definitions(momentiko_whisper PRIVATE MOMENTIKO_HAS_WHISPER_CPP=1)
+    target_include_directories(momentiko_whisper PRIVATE "${WHISPER_SRC_DIR}/include")
+    target_link_libraries(momentiko_whisper PRIVATE whisper log android)
+else()
+    message(WARNING "Momentiko: third_party/whisper.cpp not found. Building honest stub JNI library.")
+    add_library(momentiko_whisper SHARED whisper_jni.cpp)
+    target_compile_definitions(momentiko_whisper PRIVATE MOMENTIKO_HAS_WHISPER_CPP=0)
+    target_link_libraries(momentiko_whisper PRIVATE log android)
+endif()

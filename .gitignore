@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+**/build/
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing / secrets
+*.jks
+*.keystore
+keystore.properties
+
+# Generated / temporary
+*.apk
+*.aab
+*.log
+.DS_Store
+Thumbs.db
+
+# Large downloaded ML models (fetched or bundled explicitly outside git if >100MB)
+*.gguf
+*.bin
+!app/src/main/assets/**/*.keep
