@@ -25,7 +25,7 @@ keystore.properties
 .DS_Store
 Thumbs.db
 
-# Large downloaded ML models (fetched or bundled explicitly outside git if >100MB)
+# Quantized Whisper models are bundled so the app works offline.
 *.gguf
 *.bin
-!app/src/main/assets/**/*.keep
+!engine-speech/src/main/assets/models/*.bin
