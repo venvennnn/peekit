@@ -36,14 +36,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -183,7 +181,8 @@ fun PeekitPrimaryButton(
     val containerColor = if (onDarkOrCobalt) PeekitColors.Yellow else PeekitColors.Cobalt
     val edgeColor = if (onDarkOrCobalt) PeekitColors.DeepYellow else PeekitColors.DeepCobalt
     val contentColor = if (onDarkOrCobalt) PeekitColors.Ink else PeekitColors.SurfaceWhite
-    var pressed by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     val sink = if (pressed && enabled) 3.dp else 0.dp
 
     Box(
@@ -191,17 +190,13 @@ fun PeekitPrimaryButton(
             .defaultMinSize(minHeight = 56.dp)
             .clip(RoundedCornerShape(PeekitRadius.Button))
             .background(edgeColor)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .pointerInput(enabled) {
-                detectTapGestures(
-                    onPress = {
-                        if (!enabled) return@detectTapGestures
-                        pressed = true
-                        tryAwaitRelease()
-                        pressed = false
-                    },
-                )
-            },
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Row(
             modifier = Modifier
