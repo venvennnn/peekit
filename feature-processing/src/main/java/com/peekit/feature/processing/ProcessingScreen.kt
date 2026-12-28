@@ -60,6 +60,7 @@ import com.peekit.core.ui.R as UiR
 import com.peekit.core.ui.character.CharacterMood
 import com.peekit.core.ui.character.PeekitCharacter
 import com.peekit.core.ui.character.rememberReducedMotion
+import com.peekit.core.ui.components.PeekitLogo
 import com.peekit.core.ui.components.PeekitPrimaryButton
 import com.peekit.core.ui.components.PeekitSecondaryButton
 import com.peekit.core.ui.components.StateNoticeCard
@@ -97,7 +98,7 @@ fun ProcessingScreen(
     ) {
         item(key = "brand") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PeekitCharacter(mood = CharacterMood.IDLE, size = 28.dp, reducedMotion = reducedMotion)
+                PeekitLogo()
                 Text(stringResource(UiR.string.app_name), style = MaterialTheme.typography.titleLarge, color = PeekitColors.Ink)
             }
         }

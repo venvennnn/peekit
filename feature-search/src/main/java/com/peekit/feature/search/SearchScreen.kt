@@ -84,6 +84,7 @@ import com.peekit.core.ui.R as UiR
 import com.peekit.core.ui.character.CharacterMood
 import com.peekit.core.ui.character.PeekitCharacter
 import com.peekit.core.ui.character.rememberReducedMotion
+import com.peekit.core.ui.components.PeekitLogo
 import com.peekit.core.ui.components.PeekitPrimaryButton
 import com.peekit.core.ui.components.YearCard
 import com.peekit.core.ui.components.formatTimestamp
@@ -146,7 +147,7 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PeekitCharacter(mood = CharacterMood.IDLE, size = 28.dp, reducedMotion = reducedMotion)
+                PeekitLogo()
                 Text(
                     text = stringResource(UiR.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
