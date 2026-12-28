@@ -11,8 +11,9 @@ Peekit's core purpose is whole-library local search inside a user's videos, scre
 **User-visible task:** When the user taps "Process now", Peekit extracts audio locally (`MediaExtractor`/`MediaCodec`), runs on-device speech-to-text (`whisper.cpp`), and runs on-device OCR (`ML Kit`) on queued videos. A persistent notification displays the current file name, real progress bar, and a Pause button. Android 15's 6-hour limit is handled by saving checkpoint progress and stopping cleanly.
 
 ## 3. Data Safety Answers (Draft)
-- Does your app collect or share any required user data types? **No** (verify merged manifest for ML Kit SDK diagnostics before final submission — see `LICENSES.md`).
-- Is all user data encrypted in transit? **N/A for user media/index** (nothing is uploaded from Peekit).
+- Does your app collect or share any required user data types? **Yes, collected and not shared**: Diagnostics, and Device or other IDs. This is only the technical information that ML Kit may send to Google (https://developers.google.com/ml-kit/android-data-disclosure). Photos, videos, transcripts and searches never leave the phone.
+- Purpose: Analytics. Required, not optional.
+- Is all user data encrypted in transit? **Yes** (ML Kit uses HTTPS).
 - Do you provide a way for users to request data deletion? Users can tap **Settings → Clear search index** or uninstall the app to delete all local index data immediately.
 - In-app purchases: **None.** Peekit is free.
 
