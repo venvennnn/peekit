@@ -160,6 +160,7 @@ class WholeAppTest {
         assertTrue("no paywall words left", listOf("Unlock", "Restore purchase", "free plan").none { exists(it) })
 
         // Turn the phone while something is typed
+        compose.onNodeWithTag("search-box").performTextClearance()
         compose.onNodeWithTag("search-box").performTextInput("invoice")
         waitForText("1 match in 1 file")
         compose.activityRule.scenario.recreate()
