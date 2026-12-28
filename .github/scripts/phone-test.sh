@@ -19,7 +19,7 @@ adb logcat -G 16M; adb logcat -c
 ./gradlew --no-daemon :app:connectedDebugAndroidTest; RESULT=$?
 adb logcat -d > logcat.txt
 echo "=== What the test saw"; grep "PeekitTest" logcat.txt | sed 's/.*PeekitTest: //'
-echo "=== Crashes and freezes"; grep -A40 -E "FATAL EXCEPTION|ANR in com.example.peekit|Fatal signal|JNI DETECTED ERROR" logcat.txt | head -150
+echo "=== Crashes and freezes"; grep -A40 -E "FATAL EXCEPTION|ANR in com.orpheonquests.peekit|Fatal signal|JNI DETECTED ERROR" logcat.txt | head -150
 echo "=== Peekit errors"; grep -E " E (Peekit|WM-|AndroidRuntime|chromium)" logcat.txt | head -60
 echo "=== Skipped frames"; grep "Choreographer: Skipped" logcat.txt | tail -40
 python3 - <<'P'
