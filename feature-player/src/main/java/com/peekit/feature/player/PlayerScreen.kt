@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
-import android.view.ViewGroup
+import android.view.LayoutInflater
+import android.widget.Toast
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,13 +52,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +84,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -99,10 +106,10 @@ import com.peekit.core.ui.motion.PeekitSprings
 import com.peekit.core.ui.theme.PeekitColors
 import com.peekit.core.ui.theme.PeekitRadius
 import com.peekit.core.ui.theme.timestampTextStyle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerScreen(
@@ -124,7 +131,10 @@ fun PlayerScreen(
         viewModel.load(mediaId, query)
     }
 
-    var currentPositionMs by remember { mutableLongStateOf(startMs) }
+    var resumeMs by rememberSaveable { mutableStateOf(startMs) } // Survives turning the phone.
+    val position = remember { mutableLongStateOf(resumeMs) }
+    var currentPositionMs by position
+    var closing by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var firstFrameReady by remember { mutableStateOf(false) }
@@ -137,7 +147,7 @@ fun PlayerScreen(
             ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(Uri.parse(media.contentUri)))
                 prepare()
-                seekTo(startMs.coerceAtLeast(0L))
+                seekTo(resumeMs.coerceAtLeast(0L))
                 playWhenReady = true
             }
         } else {
@@ -166,6 +176,21 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(state.actionNotice) {
+        state.actionNotice?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            viewModel.setNotice(null)
+        }
+    }
+
+    // Stop the sound when the user leaves the app.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        exoPlayer?.let {
+            resumeMs = it.currentPosition.coerceAtLeast(0L)
+            it.pause()
+        }
+    }
+
     LaunchedEffect(exoPlayer) {
         while (exoPlayer != null) {
             currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -174,6 +199,8 @@ fun PlayerScreen(
     }
 
     fun closePlayer() {
+        if (closing) return
+        closing = true
         scope.launch {
             if (!reducedMotion) {
                 dragY.animateTo(420f, PeekitSprings.pictureClose())
@@ -203,6 +230,7 @@ fun PlayerScreen(
         return
     }
 
+    val isImage = media?.type == MediaType.IMAGE
     val duration = (media?.durationMs?.takeIf { it > 0L } ?: exoPlayer?.duration?.takeIf { it > 0L } ?: 0L)
 
     Box(
@@ -251,7 +279,13 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (landscape) Modifier.weight(1f) else Modifier.height(240.dp))
+                    .then(
+                        when {
+                            landscape || isImage && state.screenTexts.isEmpty() -> Modifier.weight(1f)
+                            isImage -> Modifier.weight(1.6f)
+                            else -> Modifier.height(240.dp)
+                        },
+                    )
                     .background(PeekitColors.InkSurface),
                 contentAlignment = Alignment.Center,
             ) {
@@ -272,15 +306,10 @@ fun PlayerScreen(
                 } else if (exoPlayer != null) {
                     AndroidView(
                         factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = false
-                                layoutParams = FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                )
-                            }
+                            LayoutInflater.from(ctx).inflate(R.layout.peekit_player_view, FrameLayout(ctx), false) as PlayerView
                         },
+                        update = { it.player = exoPlayer },
+                        onRelease = { it.player = null },
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (!firstFrameReady && media != null) {
@@ -300,7 +329,7 @@ fun PlayerScreen(
                             .padding(12.dp),
                         levels = state.waveformLevels,
                         durationMs = duration,
-                        positionMs = currentPositionMs,
+                        positionMs = position::longValue,
                         matchTimestampsMs = state.matchTimestampsMs,
                         reducedMotion = reducedMotion,
                         leapTarget = leapTarget,
@@ -320,7 +349,7 @@ fun PlayerScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     levels = state.waveformLevels,
                     durationMs = duration,
-                    positionMs = currentPositionMs,
+                    positionMs = position::longValue,
                     matchTimestampsMs = state.matchTimestampsMs,
                     reducedMotion = reducedMotion,
                     leapTarget = leapTarget,
@@ -340,11 +369,7 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = formatTimestamp(currentPositionMs),
-                        style = timestampTextStyle(sizeSp = 15),
-                        color = PeekitColors.PaleBlue,
-                    )
+                    PositionText(position::longValue)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         RoundIcon(Icons.Outlined.SkipPrevious, "Previous match") {
                             viewModel.prevMatch()?.let { ts ->
@@ -407,7 +432,8 @@ fun PlayerScreen(
                                     putExtra(Intent.EXTRA_STREAM, uri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(Intent.createChooser(intent, "Share clip"))
+                                runCatching { context.startActivity(Intent.createChooser(intent, "Share clip")) }
+                                    .onFailure { viewModel.setNotice("No app available to share this clip.") }
                             }
                         }
                     }
@@ -424,8 +450,8 @@ fun PlayerScreen(
                 }
             }
 
-            if (!landscape) {
-                Row(
+            if (!landscape && !(isImage && state.screenTexts.isEmpty())) {
+                if (!isImage) Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -442,16 +468,25 @@ fun PlayerScreen(
                 }
 
                 val listState = rememberLazyListState()
-                val activeSpeechIdx = state.speechSegments.indexOfLast { it.startMs <= currentPositionMs }.coerceAtLeast(-1)
-                val activeOcrIdx = state.screenTexts.indexOfLast { it.startMs <= currentPositionMs }.coerceAtLeast(-1)
+                // The position changes many times a second. Only a new line needs the list to be drawn again.
+                val activeSpeechIdx by remember(state.speechSegments) {
+                    derivedStateOf { state.speechSegments.indexOfLast { it.startMs <= position.longValue } }
+                }
+                val activeOcrIdx by remember(state.screenTexts) {
+                    derivedStateOf { state.screenTexts.indexOfLast { it.startMs <= position.longValue } }
+                }
+                val wordsBySegment = remember(state.speechWords) { state.speechWords.groupBy { it.segmentId } }
 
-                LaunchedEffect(listState.isScrollInProgress) {
-                    if (listState.isScrollInProgress) userScrollingTranscript = true
+                // Only a finger counts. The list also scrolls by itself to follow the video.
+                val draggingList by listState.interactionSource.collectIsDraggedAsState()
+                LaunchedEffect(draggingList) {
+                    if (draggingList) userScrollingTranscript = true
                 }
                 LaunchedEffect(activeSpeechIdx, activeOcrIdx, state.selectedTab, isPlaying, userScrollingTranscript, reducedMotion) {
                     if (!isPlaying || userScrollingTranscript) return@LaunchedEffect
                     val targetIdx = if (state.selectedTab == PlayerTab.SPOKEN) activeSpeechIdx else activeOcrIdx
                     if (targetIdx >= 0) {
+                        withFrameNanos { } // Never scroll while the screen is still being laid out.
                         if (reducedMotion) listState.scrollToItem(targetIdx) else listState.animateScrollToItem(targetIdx)
                     }
                 }
@@ -474,14 +509,13 @@ fun PlayerScreen(
                                 }
                             } else {
                                 itemsIndexed(state.speechSegments, key = { _, seg -> seg.id }) { idx, seg ->
-                                    val words = state.speechWords.filter { it.segmentId == seg.id }
                                     LyricLine(
                                         timestampMs = seg.startMs,
                                         text = seg.text,
-                                        words = words,
+                                        words = wordsBySegment[seg.id].orEmpty(),
                                         query = state.query,
                                         isCurrent = idx == activeSpeechIdx,
-                                        positionMs = currentPositionMs,
+                                        positionMs = position::longValue,
                                         onClick = {
                                             exoPlayer?.seekTo(seg.startMs)
                                             currentPositionMs = seg.startMs
@@ -506,7 +540,7 @@ fun PlayerScreen(
                                         words = emptyList(),
                                         query = state.query,
                                         isCurrent = idx == activeOcrIdx,
-                                        positionMs = currentPositionMs,
+                                        positionMs = position::longValue,
                                         onClick = {
                                             exoPlayer?.seekTo(ocr.startMs)
                                             currentPositionMs = ocr.startMs
@@ -541,10 +575,19 @@ fun PlayerScreen(
 }
 
 @Composable
+private fun PositionText(positionMs: () -> Long) {
+    Text(
+        text = formatTimestamp(positionMs()),
+        style = timestampTextStyle(sizeSp = 15),
+        color = PeekitColors.PaleBlue,
+    )
+}
+
+@Composable
 private fun WaveBlock(
     levels: List<Float>,
     durationMs: Long,
-    positionMs: Long,
+    positionMs: () -> Long,
     matchTimestampsMs: List<Long>,
     reducedMotion: Boolean,
     leapTarget: Float,
@@ -554,7 +597,7 @@ private fun WaveBlock(
 ) {
     val playhead = remember { Animatable(0f) }
     var waveWidthPx by remember { mutableFloatStateOf(1f) }
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val progress = if (durationMs > 0L) (positionMs().toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     LaunchedEffect(progress, reducedMotion, leapTarget) {
         if (reducedMotion) playhead.snapTo(progress)
         else playhead.animateTo(progress, PeekitSprings.playheadSeek())
@@ -686,7 +729,7 @@ private fun LyricLine(
     words: List<SpeechWordEntity>,
     query: String,
     isCurrent: Boolean,
-    positionMs: Long,
+    positionMs: () -> Long,
     onClick: () -> Unit,
 ) {
     Column(
@@ -705,13 +748,14 @@ private fun LyricLine(
         }
         val annotated = buildAnnotatedString {
             if (words.isNotEmpty() && isCurrent) {
+                val now = positionMs()
                 words.forEachIndexed { index, word ->
-                    val lit = word.startMs <= positionMs
+                    val lit = word.startMs <= now
                     withStyle(
                         SpanStyle(
                             color = if (lit) PeekitColors.SurfaceWhite else PeekitColors.PaleBlue.copy(alpha = 0.55f),
                             background = if (query.isNotBlank() && word.text.contains(query, ignoreCase = true)) {
-                                PeekitColors.Yellow
+                                PeekitColors.DeepCobalt
                             } else {
                                 PeekitColors.Player
                             },
@@ -729,11 +773,9 @@ private fun LyricLine(
                         append(text)
                     }
                 } else {
-                    val lower = text.lowercase()
-                    val needle = query.lowercase()
                     var start = 0
                     while (true) {
-                        val idx = lower.indexOf(needle, start)
+                        val idx = text.indexOf(query, start, ignoreCase = true)
                         if (idx < 0) {
                             withStyle(SpanStyle(color = baseColor)) { append(text.substring(start)) }
                             break
@@ -746,9 +788,9 @@ private fun LyricLine(
                                 fontWeight = FontWeight.Bold,
                             ),
                         ) {
-                            append(text.substring(idx, idx + needle.length))
+                            append(text.substring(idx, idx + query.length))
                         }
-                        start = idx + needle.length
+                        start = idx + query.length
                     }
                 }
             }

@@ -74,6 +74,7 @@ dependencies {
     implementation(project(":feature-player"))
     implementation(project(":feature-processing"))
     implementation(project(":feature-settings"))
+    implementation(project(":feature-year"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -96,5 +97,6 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.test.rules)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

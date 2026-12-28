@@ -10,13 +10,14 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import com.peekit.core.data.billing.FreeTierPolicy
 import com.peekit.core.data.db.IndexJobDao
+import com.peekit.core.data.db.IndexJobEntity
 import com.peekit.core.data.db.MediaDao
 import com.peekit.core.data.db.MediaItemEntity
 import com.peekit.core.data.db.ScreenTextDao
@@ -28,6 +29,7 @@ import com.peekit.core.data.model.IndexStage
 import com.peekit.core.data.model.IndexStatus
 import com.peekit.core.data.model.MediaType
 import com.peekit.core.data.prefs.UserPreferencesRepository
+import com.peekit.core.data.prefs.UserSettings
 import com.peekit.core.data.search.TextNormalizer
 import com.peekit.core.data.util.PrivacyLogger
 import com.peekit.core.media.DeviceHealthMonitor
@@ -41,8 +43,11 @@ import com.peekit.engine.speech.SpeechEngine
 import com.peekit.engine.speech.VadFilter
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -50,17 +55,17 @@ import kotlin.coroutines.coroutineContext
  */
 class PauseProcessingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        RunGate.stopBackground = true
         androidx.work.WorkManager.getInstance(context)
             .cancelUniqueWork(ProcessingScheduler.UNIQUE_WORK_NAME)
-        androidx.work.WorkManager.getInstance(context)
-            .cancelUniqueWork(ProcessingScheduler.UNIQUE_IMAGE_WORK_NAME)
     }
 }
 
 /**
  * Resumable, checkpointed media processing worker.
  * - Images first, then newest videos.
- * - Respects free-tier 20-video window (never processes locked videos on free tier).
+ * - Reads the latest photos and videos, or everything if the user asked for it.
+ * - Only one worker reads files at a time ([RunGate]).
  * - Checks battery (<15% stops unless charging), thermal status, and free storage before each step.
  * - Saves each speech segment and OCR entry immediately so interrupted work resumes cleanly.
  * - Handles Android 15+ mediaProcessing foreground service type and timeout gracefully.
@@ -81,25 +86,64 @@ class MediaProcessingWorker @AssistedInject constructor(
     private val textEngine: TextEngine,
 ) : CoroutineWorker(appContext, params) {
 
-    private var activeMediaId: Long? = null
     private var activeStage: IndexStage = IndexStage.SPEECH
     private var activePositionMs: Long = 0L
+    private var lastNotifiedMs: Long = 0L
+
+    /** Needed on Android 10 and 11, where user-started work must be able to show a notification at once. */
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        ensureNotificationChannel()
+        return buildForegroundInfo("Getting ready", 0, 0)
+    }
 
     override suspend fun doWork(): Result {
         val overrideCharging = inputData.getBoolean(KEY_OVERRIDE_CHARGING, false)
-        val imagesOnly = inputData.getBoolean(KEY_IMAGES_ONLY, false)
         val settings = preferencesRepository.settingsFlow.first()
 
         if (!overrideCharging && !settings.autoIndexingEnabled) {
             return Result.success()
         }
 
+        val result = if (overrideCharging) {
+            ensureNotificationChannel()
+            runCatching { setForeground(buildForegroundInfo("Getting ready", 0, 0)) }
+            // The user asked for this, so a background run gives way.
+            RunGate.stopBackground = true
+            RunGate.mutex.withLock {
+                RunGate.stopBackground = false
+                processQueue(settings, userStarted = true)
+            }
+        } else if (RunGate.mutex.tryLock()) {
+            try {
+                RunGate.stopBackground = false
+                processQueue(settings, userStarted = false)
+            } finally {
+                RunGate.mutex.unlock()
+            }
+        } else {
+            Result.success() // Another worker is already doing this.
+        }
+
+        if (ProcessingScheduler.TAG_TRIGGER in tags && result == Result.success()) {
+            ProcessingScheduler.watchForNewFiles(applicationContext, afterCurrent = true)
+        }
+        return result
+    }
+
+    private suspend fun processQueue(settings: UserSettings, userStarted: Boolean): Result {
+        indexJobDao.pauseInterrupted()
+
         // 1. Discover any new/changed/deleted files
-        runCatching {
+        try {
             scanner.syncSelectedFolders(
                 selectedFolders = settings.selectedFolders,
                 engineVersion = settings.currentEngineVersion,
+                includeEverything = settings.includeEverything,
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            PrivacyLogger.e("Could not look for new files", "SYNC")
         }
 
         // 2. Check health before starting heavy work
@@ -117,124 +161,162 @@ class MediaProcessingWorker @AssistedInject constructor(
             return Result.retry()
         }
 
-        ensureNotificationChannel()
-        if (overrideCharging) {
-            runCatching { setForeground(buildForegroundInfo("Preparing queue...", 0, 0)) }
-        }
-
-        val allMedia = mediaDao.getAllAvailable()
-        val jobs = indexJobDao.getAll()
-        val statusByMediaId = jobs.associate { it.mediaId to it.status }
-        val window = FreeTierPolicy.evaluateWindow(
-            items = allMedia,
-            jobStatusesByMediaId = statusByMediaId,
-            isUnlocked = settings.isUnlockedOffline,
-        )
-
-        val candidates = jobs
-            .filter { it.status == IndexStatus.WAITING || it.status == IndexStatus.PAUSED || it.status == IndexStatus.RUNNING }
-            .mapNotNull { job ->
-                val media = allMedia.firstOrNull { it.id == job.mediaId } ?: return@mapNotNull null
-                if (!media.available) return@mapNotNull null
-                if (imagesOnly && media.type != MediaType.IMAGE) return@mapNotNull null
-                // Never process videos outside the free window on the free tier
-                if (media.type == MediaType.VIDEO && media.id in window.lockedVideoIds) return@mapNotNull null
-                media to job
-            }
+        val mediaById = mediaDao.getAllAvailable().associateBy { it.id }
+        val candidates = indexJobDao.getAll()
+            .filter { it.status == IndexStatus.WAITING || it.status == IndexStatus.PAUSED }
+            .mapNotNull { job -> mediaById[job.mediaId]?.let { it to job } }
             .sortedWith(
-                compareBy<Pair<MediaItemEntity, com.peekit.core.data.db.IndexJobEntity>> {
+                compareBy<Pair<MediaItemEntity, IndexJobEntity>> {
                     if (it.first.type == MediaType.IMAGE) 0 else 1
                 }.thenByDescending { it.first.dateAddedSec }
             )
 
         val startTime = System.currentTimeMillis()
-        for ((media, job) in candidates) {
-            coroutineContext.ensureActive()
+        val speed = SpeedLog()
+        try {
+            for ((index, candidate) in candidates.withIndex()) {
+                val (media, job) = candidate
+                coroutineContext.ensureActive()
+                if (!userStarted && RunGate.stopBackground) return Result.success()
 
-            // Respect ordinary worker runtime limit by checkpointing and rescheduling.
-            if (!overrideCharging && (System.currentTimeMillis() - startTime) > ORDINARY_RUN_BUDGET_MS) {
-                return Result.retry()
-            }
+                // Respect ordinary worker runtime limit by checkpointing and rescheduling.
+                if (!userStarted && (System.currentTimeMillis() - startTime) > ORDINARY_RUN_BUDGET_MS) {
+                    return Result.retry()
+                }
 
-            val loopHealth = healthMonitor.snapshot()
-            if (loopHealth.isLowStorage || loopHealth.isLowBattery || loopHealth.isHot) {
-                indexJobDao.updateProgress(
-                    mediaId = media.id,
-                    status = IndexStatus.PAUSED,
-                    stage = job.stage,
-                    positionMs = job.positionMs,
-                    errorCode = when {
-                        loopHealth.isLowStorage -> "LOW_STORAGE"
-                        loopHealth.isLowBattery -> "LOW_BATTERY"
-                        else -> "THERMAL_HOT"
-                    },
-                    errorMessage = when {
-                        loopHealth.isLowStorage -> "Paused because storage is low. Free up space to continue."
-                        loopHealth.isLowBattery -> "Paused below 15% battery until charging."
-                        else -> "Paused while the phone cools down."
-                    },
-                )
-                return Result.retry()
-            }
+                val loopHealth = healthMonitor.snapshot()
+                if (loopHealth.isLowStorage || loopHealth.isLowBattery || loopHealth.isHot) {
+                    indexJobDao.updateProgress(
+                        mediaId = media.id,
+                        status = IndexStatus.PAUSED,
+                        stage = job.stage,
+                        positionMs = job.positionMs,
+                        errorCode = when {
+                            loopHealth.isLowStorage -> "LOW_STORAGE"
+                            loopHealth.isLowBattery -> "LOW_BATTERY"
+                            else -> "THERMAL_HOT"
+                        },
+                        errorMessage = when {
+                            loopHealth.isLowStorage -> "Paused because storage is low. Free up space to continue."
+                            loopHealth.isLowBattery -> "Paused below 15% battery until charging."
+                            else -> "Paused while the phone cools down."
+                        },
+                    )
+                    return Result.retry()
+                }
 
-            activeMediaId = media.id
-            activeStage = job.stage
-            activePositionMs = job.positionMs
+                if (media.type == MediaType.VIDEO && !userStarted && settings.chargeOnlyVideos && !loopHealth.isCharging) {
+                    // Photos come first in the queue, so only videos are left. They wait for the charger.
+                    ProcessingScheduler.continueWhenCharging(applicationContext)
+                    return Result.success()
+                }
 
-            if (overrideCharging) {
-                runCatching {
-                    setForeground(buildForegroundInfo("Processing ${media.name}", 0, 100))
+                activeStage = job.stage
+                activePositionMs = job.positionMs
+
+                if (userStarted) notifyProgress("${index + 1} of ${candidates.size}: ${media.name}", index, candidates.size)
+                val startedAt = SystemClock.elapsedRealtime()
+
+                val ok = try {
+                    if (media.type == MediaType.IMAGE) {
+                        processImage(media)
+                    } else {
+                        processVideo(media, job.stage, job.positionMs, settings.preferredLanguage)
+                    }
+                } catch (e: ModelUnavailableException) {
+                    indexJobDao.updateProgress(
+                        mediaId = media.id,
+                        status = IndexStatus.FAILED,
+                        stage = activeStage,
+                        positionMs = activePositionMs,
+                        errorCode = e.code,
+                        errorMessage = e.message,
+                    )
+                    false
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    // This run is already cancelled, so the save must be protected or it would be skipped
+                    // and the file would look busy forever.
+                    withContext(NonCancellable) {
+                        indexJobDao.updateProgress(
+                            mediaId = media.id,
+                            status = IndexStatus.PAUSED,
+                            stage = activeStage,
+                            positionMs = activePositionMs,
+                        )
+                    }
+                    throw e
+                } catch (t: Throwable) {
+                    PrivacyLogger.e("Processing failed", "JOB_EXCEPTION")
+                    indexJobDao.updateProgress(
+                        mediaId = media.id,
+                        status = IndexStatus.FAILED,
+                        stage = activeStage,
+                        positionMs = activePositionMs,
+                        errorCode = "PROCESSING_ERROR",
+                        errorMessage = t.message?.take(140) ?: "Could not process this file.",
+                    )
+                    false
+                }
+
+                if (ok) {
+                    indexJobDao.updateProgress(
+                        mediaId = media.id,
+                        status = IndexStatus.DONE,
+                        stage = IndexStage.DONE,
+                        positionMs = media.durationMs,
+                    )
+                    speed.add(media, job, SystemClock.elapsedRealtime() - startedAt)
                 }
             }
-
-            val ok = try {
-                if (media.type == MediaType.IMAGE) {
-                    processImage(media)
-                } else {
-                    processVideo(media, job.stage, job.positionMs, settings.preferredLanguage, overrideCharging)
-                }
-            } catch (e: ModelUnavailableException) {
-                indexJobDao.updateProgress(
-                    mediaId = media.id,
-                    status = IndexStatus.FAILED,
-                    stage = activeStage,
-                    positionMs = activePositionMs,
-                    errorCode = e.code,
-                    errorMessage = e.message,
-                )
-                false
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                indexJobDao.updateProgress(
-                    mediaId = media.id,
-                    status = IndexStatus.PAUSED,
-                    stage = activeStage,
-                    positionMs = activePositionMs,
-                )
-                throw e
-            } catch (t: Throwable) {
-                PrivacyLogger.e("Processing failed", "JOB_EXCEPTION")
-                indexJobDao.updateProgress(
-                    mediaId = media.id,
-                    status = IndexStatus.FAILED,
-                    stage = activeStage,
-                    positionMs = activePositionMs,
-                    errorCode = "PROCESSING_ERROR",
-                    errorMessage = t.message?.take(140) ?: "Could not process this file.",
-                )
-                false
-            }
-
-            if (ok) {
-                indexJobDao.updateProgress(
-                    mediaId = media.id,
-                    status = IndexStatus.DONE,
-                    stage = IndexStage.DONE,
-                    positionMs = media.durationMs,
-                )
-            }
+        } finally {
+            withContext(NonCancellable) { speed.save() }
         }
 
         return Result.success()
+    }
+
+    /** Remembers how fast this phone is, so the time shown to the user is real. */
+    private inner class SpeedLog {
+        private var photos = 0
+        private var photoTotalMs = 0L
+        private var videoTotalMs = 0L
+        private var videoLengthMs = 0L
+
+        suspend fun add(media: MediaItemEntity, job: IndexJobEntity, tookMs: Long) {
+            if (media.type == MediaType.IMAGE) {
+                photos++
+                photoTotalMs += tookMs
+            } else if (job.stage == IndexStage.SPEECH && job.positionMs == 0L && media.durationMs > 1_000L) {
+                videoTotalMs += tookMs
+                videoLengthMs += media.durationMs
+            }
+            if (photos >= 25 || videoLengthMs >= 60_000L) save()
+        }
+
+        suspend fun save() {
+            preferencesRepository.recordSpeed(
+                photoMs = if (photos >= 5) photoTotalMs.toFloat() / photos else null,
+                videoRatio = if (videoLengthMs >= 10_000L) videoTotalMs.toFloat() / videoLengthMs else null,
+            )
+            photos = 0
+            photoTotalMs = 0L
+            videoTotalMs = 0L
+            videoLengthMs = 0L
+        }
+    }
+
+    /** Android drops notifications that change too often, so update at most about once a second. */
+    private suspend fun notifyProgress(title: String, progress: Int, max: Int) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastNotifiedMs < 1_000L) return
+        lastNotifiedMs = now
+        try {
+            setForeground(buildForegroundInfo(title, progress, max))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Android can refuse a foreground notification while the app is in the background.
+        }
     }
 
     private suspend fun processImage(media: MediaItemEntity): Boolean {
@@ -277,7 +359,6 @@ class MediaProcessingWorker @AssistedInject constructor(
         startStage: IndexStage,
         resumeMs: Long,
         preferredLanguage: String,
-        showForegroundProgress: Boolean,
     ): Boolean {
         val uri = Uri.parse(media.contentUri)
 
@@ -286,6 +367,10 @@ class MediaProcessingWorker @AssistedInject constructor(
             activeStage = IndexStage.SPEECH
             activePositionMs = resumeMs
             indexJobDao.updateProgress(media.id, IndexStatus.RUNNING, IndexStage.SPEECH, resumeMs)
+            if (resumeMs == 0L) {
+                speechSegmentDao.deleteWordsForMedia(media.id)
+                speechSegmentDao.deleteForMedia(media.id)
+            }
 
             val pcm = MediaExtractorPcmSource(applicationContext, uri, media.durationMs)
             val hasAudio = pcm.open()
@@ -344,10 +429,6 @@ class MediaProcessingWorker @AssistedInject constructor(
                                 stage = IndexStage.SPEECH,
                                 positionMs = seg.endMs,
                             )
-                            if (showForegroundProgress && media.durationMs > 0L) {
-                                val pct = ((seg.endMs * 50L) / media.durationMs).toInt().coerceIn(0, 50)
-                                runCatching { setForeground(buildForegroundInfo("Listening: ${media.name}", pct, 100)) }
-                            }
                         }
                     } catch (e: ModelUnavailableException) {
                         // Record warning but still run on-screen text OCR so video is searchable!
@@ -372,8 +453,14 @@ class MediaProcessingWorker @AssistedInject constructor(
         activeStage = IndexStage.OCR
         activePositionMs = ocrResumeMs
         indexJobDao.updateProgress(media.id, IndexStatus.RUNNING, IndexStage.OCR, ocrResumeMs)
+        if (ocrResumeMs == 0L) screenTextDao.deleteForMedia(media.id)
 
-        val duration = media.durationMs
+        // Files shared into Peekit arrive without a length, so read it from the video itself.
+        val duration = if (media.durationMs > 0L) {
+            media.durationMs
+        } else {
+            frameSampler.videoDurationMs(uri).also { if (it > 0L) mediaDao.updateDuration(media.id, it) }
+        }
         if (duration > 0L) {
             var lastHash: Long? = null
             var activeText: String? = null
@@ -430,10 +517,6 @@ class MediaProcessingWorker @AssistedInject constructor(
                 activePositionMs = t
                 if ((t / 1000L) % 5L == 0L) {
                     indexJobDao.updateProgress(media.id, IndexStatus.RUNNING, IndexStage.OCR, t)
-                    if (showForegroundProgress) {
-                        val pct = 50 + ((t * 50L) / duration).toInt().coerceIn(0, 50)
-                        runCatching { setForeground(buildForegroundInfo("Reading text: ${media.name}", pct, 100)) }
-                    }
                 }
                 t += stepMs
             }
@@ -505,7 +588,6 @@ class MediaProcessingWorker @AssistedInject constructor(
 
     companion object {
         const val KEY_OVERRIDE_CHARGING = "override_charging"
-        const val KEY_IMAGES_ONLY = "images_only"
         const val CHANNEL_ID = "peekit_processing"
         const val NOTIFICATION_ID = 4201
         private const val ORDINARY_RUN_BUDGET_MS = 8L * 60L * 1000L // 8 min checkpoints

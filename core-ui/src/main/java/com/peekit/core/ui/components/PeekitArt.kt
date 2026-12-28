@@ -10,7 +10,7 @@ import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 
 /**
- * Welcome and unlock drawings only. Never used as if they were the user's videos.
+ * The welcome drawing only. Never used as if they were the user's videos.
  */
 @Composable
 fun PeekitArt(

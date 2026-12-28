@@ -1,6 +1,8 @@
 package com.peekit.feature.search
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,11 +42,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +59,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -63,6 +71,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,11 +85,13 @@ import com.peekit.core.ui.character.CharacterMood
 import com.peekit.core.ui.character.PeekitCharacter
 import com.peekit.core.ui.character.rememberReducedMotion
 import com.peekit.core.ui.components.PeekitPrimaryButton
+import com.peekit.core.ui.components.YearCard
 import com.peekit.core.ui.components.formatTimestamp
 import com.peekit.core.ui.motion.PeekitSprings
 import com.peekit.core.ui.theme.PeekitColors
 import com.peekit.core.ui.theme.PeekitRadius
 import com.peekit.core.ui.theme.timestampTextStyle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
@@ -88,30 +99,49 @@ fun SearchScreen(
     onOpenPlayer: (mediaId: Long, startMs: Long, query: String) -> Unit,
     onOpenProcessing: () -> Unit,
     onProcessNow: () -> Unit,
-    onOpenUnlock: () -> Unit,
+    onOpenYear: () -> Unit,
     onOpenLink: (url: String) -> Unit,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val reducedMotion = rememberReducedMotion()
     val listState = rememberLazyListState()
-    val docked = state.hasActiveQuery || listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
+    val query = viewModel.query
+    val keyboard = LocalSoftwareKeyboardController.current
+    val searching = query.isNotBlank()
+    // True once a search has finished and found nothing, not while the first letters are typed.
+    val nothingFound = searching && state.searchedQuery.isNotEmpty() && state.results.isEmpty()
     val mood = when {
-        state.hasActiveQuery && state.results.isEmpty() && !state.isSearching -> CharacterMood.LOST
-        state.hasActiveQuery && state.results.isNotEmpty() -> CharacterMood.HAPPY
-        state.hasActiveQuery -> CharacterMood.LOOKING
+        nothingFound -> CharacterMood.LOST
+        searching && state.results.isNotEmpty() -> CharacterMood.HAPPY
+        searching -> CharacterMood.LOOKING
         else -> CharacterMood.IDLE
     }
+    // Results that have already sprung into view do not do it again when scrolling back.
+    val alreadyShown = remember { mutableSetOf<String>() }
+    // Go to the top for new results only, not when coming back from a video.
+    var listedFor by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(state.searchedQuery, state.filter) {
+        val now = "${state.searchedQuery}/${state.filter}"
+        if (listedFor != now) {
+            listedFor = now
+            // Not scrollToItem: this can run while the screen is being laid out, and that would crash.
+            listState.requestScrollToItem(0)
+        }
+    }
 
-    LazyColumn(
-        state = listState,
+    // The search box stays outside the scrolling list. Inside it, the box was built again when the
+    // title above it disappeared, so typing the first letter could close the keyboard.
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(PeekitColors.Ground),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -123,185 +153,179 @@ fun SearchScreen(
                     color = PeekitColors.Ink,
                 )
             }
-        }
-
-        if (!state.hasActiveQuery) {
-            item {
+            // A short screen (a phone on its side) has no room for the big title.
+            val roomForTitle = LocalConfiguration.current.screenHeightDp >= 480
+            AnimatedVisibility(visible = !searching && roomForTitle) {
                 Text(
                     text = "What did you see\nor hear?",
                     style = MaterialTheme.typography.displayLarge,
                     color = PeekitColors.Ink,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
                 )
             }
+            PeekSearchBar(
+                query = query,
+                mood = mood,
+                lookX = (query.length.coerceAtMost(12) - 6) * 0.6f,
+                reducedMotion = reducedMotion,
+                docked = searching || !roomForTitle,
+                onQueryChange = viewModel::onQueryChange,
+                onClear = viewModel::clearQuery,
+                onSubmit = {
+                    keyboard?.hide()
+                    viewModel.onSubmitQuery()
+                },
+            )
         }
 
-        stickyHeader {
-            Column(
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .testTag("search-list"),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (!searching) {
+                homeItems(state, viewModel::applyRecentSearch, onOpenPlayer, onProcessNow, onOpenYear)
+            } else {
+                item(key = "filters") {
+                    FilterRow(
+                        filter = state.filter,
+                        hasLinks = state.hasSavedLinks,
+                        spokenEnabled = state.filterSpokenCount > 0 || state.filter == SearchFilter.SPOKEN,
+                        onScreenEnabled = state.filterOnScreenCount > 0 || state.filter == SearchFilter.ON_SCREEN,
+                        imagesEnabled = state.filterImageCount > 0 || state.filter == SearchFilter.IMAGES,
+                        linksEnabled = state.filterLinkCount > 0 || state.filter == SearchFilter.LINKS,
+                        onSelect = viewModel::selectFilter,
+                    )
+                }
+                if (nothingFound) {
+                    item(key = "nothing") { NothingFound(state.waitingCount, reducedMotion, onProcessNow) }
+                } else if (state.results.isNotEmpty()) {
+                    val open: (GroupedSearchResult, Long) -> Unit = { result, ts ->
+                        keyboard?.hide()
+                        val id = result.mediaId
+                        if (id != null) onOpenPlayer(id, ts, state.searchedQuery) else result.linkUrl?.let(onOpenLink)
+                    }
+                    item(key = "count") {
+                        RollingMatchCount(
+                            matchCount = state.results.sumOf { it.moments.size.coerceAtLeast(1) },
+                            fileCount = state.results.size,
+                            reducedMotion = reducedMotion,
+                        )
+                    }
+                    item(key = "first") {
+                        AnimatedResultCard(state.results.first(), state.searchedQuery, true, 0, reducedMotion, alreadyShown, open)
+                    }
+                    itemsIndexed(state.results.drop(1).chunked(2), key = { _, row -> row.first().id }) { index, pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEachIndexed { column, result ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AnimatedResultCard(
+                                        result, state.searchedQuery, false, 1 + index * 2 + column, reducedMotion, alreadyShown, open,
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.homeItems(
+    state: SearchUiState,
+    onRecent: (String) -> Unit,
+    onOpenPlayer: (Long, Long, String) -> Unit,
+    onProcessNow: () -> Unit,
+    onOpenYear: () -> Unit,
+) {
+    if (state.recentSearches.isNotEmpty()) {
+        item(key = "recent") {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(PeekitColors.Ground)
-                    .padding(bottom = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
             ) {
-                PeekSearchBar(
-                    query = state.query,
-                    mood = mood,
-                    lookX = (state.query.length.coerceAtMost(12) - 6) * 0.6f,
-                    reducedMotion = reducedMotion,
-                    docked = docked,
-                    onQueryChange = viewModel::onQueryChange,
-                    onClear = viewModel::clearQuery,
-                    onSubmit = viewModel::onSubmitQuery,
-                )
-            }
-        }
-
-        if (!state.hasActiveQuery) {
-            if (state.recentSearches.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
-                    ) {
-                        state.recentSearches.forEach { recent ->
-                            Text(
-                                text = recent.query,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = PeekitColors.Cobalt,
-                                modifier = Modifier
-                                    .clickable { viewModel.applyRecentSearch(recent.query) }
-                                    .padding(vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (state.jumpBackIn.isNotEmpty()) {
-                item {
+                state.recentSearches.forEach { recent ->
                     Text(
-                        text = "Jump back in",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = PeekitColors.Ink,
-                    )
-                }
-                item {
-                    JumpBackGrid(
-                        items = state.jumpBackIn,
-                        onOpen = { media -> onOpenPlayer(media.id, 0L, "") },
-                    )
-                }
-            } else if (state.totalIndexedDone == 0) {
-                item {
-                    Text(
-                        text = if (state.waitingCount > 0) {
-                            "${state.waitingCount} files are waiting in Library."
-                        } else {
-                            "Nothing processed yet. Open Library to start."
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = PeekitColors.MutedText,
-                    )
-                }
-                if (state.waitingCount > 0) {
-                    item {
-                        PeekitPrimaryButton(
-                            text = "Process them now",
-                            onClick = onProcessNow,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        } else {
-            item {
-                FilterRow(
-                    filter = state.filter,
-                    hasLinks = state.hasSavedLinks,
-                    spokenEnabled = state.filterSpokenCount > 0 || state.filter == SearchFilter.SPOKEN,
-                    onScreenEnabled = state.filterOnScreenCount > 0 || state.filter == SearchFilter.ON_SCREEN,
-                    imagesEnabled = state.filterImageCount > 0 || state.filter == SearchFilter.IMAGES,
-                    linksEnabled = state.filterLinkCount > 0 || state.filter == SearchFilter.LINKS,
-                    onSelect = viewModel::selectFilter,
-                )
-            }
-
-            if (state.results.isEmpty() && !state.isSearching) {
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        PeekitCharacter(mood = CharacterMood.LOST, size = 88.dp, reducedMotion = reducedMotion)
-                        Text(
-                            text = "Nothing found",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = PeekitColors.Ink,
-                        )
-                        Text(
-                            text = if (state.waitingCount > 0) {
-                                "${state.waitingCount} videos are still waiting."
-                            } else {
-                                "Try another word."
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = PeekitColors.MutedText,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (state.waitingCount > 0) {
-                            PeekitPrimaryButton(text = "Process them now", onClick = onProcessNow)
-                        }
-                    }
-                }
-            } else if (state.results.isNotEmpty()) {
-                val matchCount = state.results.sumOf { it.moments.size.coerceAtLeast(1) }
-                item {
-                    RollingMatchCount(matchCount = matchCount, fileCount = state.results.size, reducedMotion = reducedMotion)
-                }
-                item {
-                    ResultMosaic(
-                        results = state.results,
-                        query = state.query,
-                        reducedMotion = reducedMotion,
-                        onOpen = { result, ts ->
-                            if (result.mediaId != null) onOpenPlayer(result.mediaId!!, ts, state.query)
-                            else result.linkUrl?.let(onOpenLink)
-                        },
-                    )
-                }
-            }
-
-            if (state.lockedMatchCount > 0) {
-                item {
-                    Row(
+                        text = recent.query,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PeekitColors.Cobalt,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(PeekitRadius.Button))
-                            .background(PeekitColors.Wash)
-                            .clickable(role = Role.Button, onClick = onOpenUnlock)
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = PeekitColors.DeepCobalt)
-                        Text(
-                            text = "${state.lockedMatchCount} more matches in older videos",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = PeekitColors.DeepCobalt,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text("Unlock", style = MaterialTheme.typography.labelLarge, color = PeekitColors.Cobalt)
-                    }
+                            .clickable { onRecent(recent.query) }
+                            .padding(vertical = 12.dp),
+                    )
                 }
             }
         }
+    }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+    if (state.totalIndexedDone == 0 && state.waitingCount > 0) {
+        item(key = "waiting") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = if (state.waitingCount == 1) "1 file is waiting to be read." else "${state.waitingCount} files are waiting to be read.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = PeekitColors.MutedText,
+                )
+                PeekitPrimaryButton(text = "Process them now", onClick = onProcessNow, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+
+    item(key = "year") { YearCard(onOpen = onOpenYear) }
+
+    if (state.jumpBackIn.isNotEmpty()) {
+        item(key = "jump") {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    text = if (state.jumpBackIsRecentWatch) "Jump back in" else "Newest",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PeekitColors.Ink,
+                )
+                JumpBackGrid(items = state.jumpBackIn, onOpen = { media -> onOpenPlayer(media.id, 0L, "") })
+            }
+        }
+    } else if (state.totalIndexedDone == 0 && state.waitingCount == 0) {
+        item(key = "empty") {
+            Text(
+                text = "Nothing added yet. Open Library to start.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = PeekitColors.MutedText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NothingFound(waitingCount: Int, reducedMotion: Boolean, onProcessNow: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PeekitCharacter(mood = CharacterMood.LOST, size = 88.dp, reducedMotion = reducedMotion)
+        Text(text = "Nothing found", style = MaterialTheme.typography.headlineLarge, color = PeekitColors.Ink)
+        Text(
+            text = when (waitingCount) {
+                0 -> "Try another word."
+                1 -> "Try another word. 1 file has not been read yet."
+                else -> "Try another word. $waitingCount files have not been read yet."
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = PeekitColors.MutedText,
+            textAlign = TextAlign.Center,
+        )
+        if (waitingCount > 0) PeekitPrimaryButton(text = "Process them now", onClick = onProcessNow)
     }
 }
 
@@ -351,16 +375,17 @@ private fun PeekSearchBar(
     }
 
     val visibleMood = if (query.isNotEmpty()) mood else peekMood
-    val barHeight = if (docked) 52.dp else 58.dp
-    val characterSize = if (docked) 32.dp else 72.dp
-    val peekOffset = ((1f - peek.value) * 46f).dp
+    val barHeight by animateDpAsState(if (docked) 52.dp else 58.dp, label = "bar")
+    val topSpace by animateDpAsState(if (docked) 8.dp else 36.dp, label = "top")
+    val barTop by animateDpAsState(if (docked) 0.dp else 52.dp, label = "barTop")
+    val showHands by remember { derivedStateOf { peek.value < 0.95f } }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (docked) 4.dp else 36.dp),
+            .padding(top = topSpace),
     ) {
-        if (!docked && peek.value < 0.95f) {
+        if (!docked && showHands) {
             PeekHands(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -370,7 +395,7 @@ private fun PeekSearchBar(
         if (!docked) {
             PeekitCharacter(
                 mood = visibleMood,
-                size = characterSize,
+                size = 72.dp,
                 lookX = if (query.isEmpty()) peekLook else lookX,
                 reducedMotion = reducedMotion,
                 onTap = {
@@ -378,14 +403,14 @@ private fun PeekSearchBar(
                 },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = peekOffset)
+                    .offset { IntOffset(0, ((1f - peek.value) * 46.dp.toPx()).roundToInt()) }
                     .graphicsLayer { alpha = peek.value.coerceIn(0.15f, 1f) },
             )
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = if (docked) 0.dp else 52.dp)
+                .padding(top = barTop)
                 .height(barHeight)
                 .clip(RoundedCornerShape(PeekitRadius.SearchBar))
                 .border(
@@ -410,7 +435,8 @@ private fun PeekSearchBar(
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 10.dp)
+                    .testTag("search-box"),
                 decorationBox = { inner ->
                     Box {
                         if (query.isEmpty()) {
@@ -475,7 +501,7 @@ private fun RollingMatchCount(matchCount: Int, fileCount: Int, reducedMotion: Bo
         shown = matchCount
     }
     Text(
-        text = "$shown matches in $fileCount files",
+        text = "$shown ${if (shown == 1) "match" else "matches"} in $fileCount ${if (fileCount == 1) "file" else "files"}",
         style = MaterialTheme.typography.bodyMedium,
         color = PeekitColors.MutedText,
     )
@@ -570,50 +596,19 @@ private fun JumpBackGrid(
 }
 
 @Composable
-private fun ResultMosaic(
-    results: List<GroupedSearchResult>,
-    query: String,
-    reducedMotion: Boolean,
-    onOpen: (GroupedSearchResult, Long) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        results.forEachIndexed { index, result ->
-            if (index == 0) {
-                AnimatedResultCard(result, query, featured = true, index = 0, reducedMotion = reducedMotion, onOpen = onOpen)
-            }
-        }
-        results.drop(1).chunked(2).forEachIndexed { row, pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEachIndexed { col, result ->
-                    Box(modifier = Modifier.weight(1f)) {
-                        AnimatedResultCard(
-                            result,
-                            query,
-                            featured = false,
-                            index = 1 + row * 2 + col,
-                            reducedMotion = reducedMotion,
-                            onOpen = onOpen,
-                        )
-                    }
-                }
-                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
 private fun AnimatedResultCard(
     result: GroupedSearchResult,
     query: String,
     featured: Boolean,
     index: Int,
     reducedMotion: Boolean,
+    alreadyShown: MutableSet<String>,
     onOpen: (GroupedSearchResult, Long) -> Unit,
 ) {
-    val appear = remember(result.id) { Animatable(if (reducedMotion) 1f else 0f) }
-    LaunchedEffect(result.id, reducedMotion) {
-        if (reducedMotion) {
+    val still = reducedMotion || index >= 8
+    val appear = remember(result.id) { Animatable(if (still || result.id in alreadyShown) 1f else 0f) }
+    LaunchedEffect(result.id, still) {
+        if (still || !alreadyShown.add(result.id)) {
             appear.snapTo(1f)
         } else {
             delay(index * PeekitSprings.CARD_STAGGER_MS)
@@ -658,7 +653,7 @@ private fun ResultCard(
                     .aspectRatio(if (featured) 16f / 10f else 1f),
             )
         }
-        HighlightedLine(result.bestSnippet.ifBlank { result.title }, query, reducedMotion)
+        HighlightedLine(aroundMatch(result.bestSnippet.ifBlank { result.title }, query), query, reducedMotion)
         Text(
             text = result.title,
             style = MaterialTheme.typography.bodyMedium,
@@ -693,7 +688,7 @@ private fun ResultCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = formatTimestamp(moment.timestampMs),
+                        text = if (moment.kind == MatchKind.IMAGE) "Photo" else formatTimestamp(moment.timestampMs),
                         style = timestampTextStyle(sizeSp = 14, weight = FontWeight.Bold),
                         color = PeekitColors.Ink,
                     )
@@ -752,11 +747,9 @@ private fun HighlightedLine(snippet: String, term: String, reducedMotion: Boolea
         if (term.isBlank()) {
             append(snippet)
         } else {
-            val lower = snippet.lowercase()
-            val needle = term.lowercase()
             var start = 0
             while (true) {
-                val idx = lower.indexOf(needle, start)
+                val idx = snippet.indexOf(term, start, ignoreCase = true)
                 if (idx < 0) {
                     append(snippet.substring(start))
                     break
@@ -769,9 +762,9 @@ private fun HighlightedLine(snippet: String, term: String, reducedMotion: Boolea
                         fontWeight = FontWeight.Bold,
                     ),
                 ) {
-                    append(snippet.substring(idx, idx + needle.length))
+                    append(snippet.substring(idx, idx + term.length))
                 }
-                start = idx + needle.length
+                start = idx + term.length
             }
         }
     }
@@ -782,4 +775,12 @@ private fun HighlightedLine(snippet: String, term: String, reducedMotion: Boolea
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** A photo can hold a whole page of text. Start near the match, so the found word is on screen. */
+private fun aroundMatch(text: String, term: String): String {
+    val at = if (term.isBlank()) -1 else text.indexOf(term, ignoreCase = true)
+    if (at < 60) return text
+    val from = text.lastIndexOf(' ', at - 30).coerceAtLeast(0)
+    return "\u2026" + text.substring(from).trimStart()
 }

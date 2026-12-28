@@ -30,3 +30,7 @@ Thumbs.db
 *.gguf
 *.bin
 !engine-speech/src/main/assets/models/*.bin
+
+# Made by .github/scripts/make-test-files.sh
+testfiles/
+logcat.txt

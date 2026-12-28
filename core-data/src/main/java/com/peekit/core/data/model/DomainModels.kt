@@ -87,7 +87,6 @@ data class GroupedSearchResult(
 
 data class SearchResponse(
     val results: List<GroupedSearchResult>,
-    val lockedMatchCount: Int,
     val usedTypoFallback: Boolean,
     val queryDurationMs: Long,
 )

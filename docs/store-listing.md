@@ -6,7 +6,7 @@
 Peekit
 
 ## Short description (<= 80 chars)
-Search inside your videos and screenshots. Everything runs on your phone.
+Search inside your photos and videos. Free, and it all stays on your phone.
 
 ## Full description
 You record videos, screen recordings, and screenshots every day — then spend minutes scrubbing through them to find one line or one number.
@@ -17,7 +17,7 @@ You record videos, screen recordings, and screenshots every day — then spend m
 - Everything is processed **on this phone**.
 - No account.
 - No cloud upload or cloud AI.
-- No ads, no analytics, no subscriptions.
+- No ads, no analytics, no purchases.
 - Works completely offline, even in airplane mode.
 
 ### What Peekit searches
@@ -25,7 +25,10 @@ You record videos, screen recordings, and screenshots every day — then spend m
 - **On-screen text** in screen recordings, videos, and screenshots (Latin and Devanagari scripts).
 - **File names** and **saved links** shared into the app.
 
-### Free tier & one-time unlock
-All your images and your **20 latest videos** are free to search with every player and search feature included. Need to search older videos too? Unlock every video with a single one-time purchase — no subscription.
+### Completely free
+No purchases, no ads, no account. Peekit starts with your latest 250 photos and 50 videos, so it is ready quickly. Tap **Add everything** to include your whole library. Peekit tells you how long that takes on your phone.
+
+### Your year in photos
+See your busiest day, the hour you reach for the camera, the colour of your year, and the shot that took fourteen tries. Leave out any month or day you like, then save the picture or share it.
 
 *Note: On-screen text recognition supports Latin and Devanagari scripts. Tamil script OCR is not currently supported. Saved links store the link and note only; Peekit never downloads or scrapes websites.*

@@ -1,8 +1,8 @@
 package com.peekit.feature.processing
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,34 +17,45 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.peekit.core.data.db.JobWithMedia
+import com.peekit.core.data.model.FolderSummary
 import com.peekit.core.data.model.IndexStatus
+import com.peekit.core.data.model.MediaType
+import com.peekit.core.data.scope.LibraryLoad
+import com.peekit.core.data.scope.LibraryScope
+import com.peekit.core.media.DeviceHealthSnapshot
 import com.peekit.core.ui.R as UiR
 import com.peekit.core.ui.character.CharacterMood
 import com.peekit.core.ui.character.PeekitCharacter
@@ -52,70 +63,76 @@ import com.peekit.core.ui.character.rememberReducedMotion
 import com.peekit.core.ui.components.PeekitPrimaryButton
 import com.peekit.core.ui.components.PeekitSecondaryButton
 import com.peekit.core.ui.components.StateNoticeCard
+import com.peekit.core.ui.components.YearCard
 import com.peekit.core.ui.components.formatTimestamp
 import com.peekit.core.ui.theme.PeekitColors
 import com.peekit.core.ui.theme.PeekitRadius
 
 @Composable
 fun ProcessingScreen(
-    onOpenUnlock: () -> Unit,
+    onOpenYear: () -> Unit,
     onOpenSpeedCheck: (() -> Unit)? = null,
     viewModel: ProcessingViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val reducedMotion = rememberReducedMotion()
-    val readyVideos = state.doneJobs.count { true }
-    val windowTotal = if (state.isUnlocked) {
-        state.jobs.count { it.status != IndexStatus.FAILED }.coerceAtLeast(state.doneJobs.size)
-    } else {
-        state.freeVideoLimit
-    }
-    val readyInWindow = state.doneJobs.size.coerceAtMost(windowTotal)
+    var confirmEverything by rememberSaveable { mutableStateOf(false) }
+    val counts = state.counts
     val mood = when {
         state.isRunning -> CharacterMood.LISTENING
-        state.waitingJobs.isNotEmpty() && !state.isRunning -> CharacterMood.ASLEEP
-        state.doneJobs.isNotEmpty() && state.waitingJobs.isEmpty() -> CharacterMood.HAPPY
+        counts.waiting > 0 -> CharacterMood.ASLEEP
+        counts.done > 0 -> CharacterMood.HAPPY
         else -> CharacterMood.IDLE
     }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(PeekitColors.Ground),
+            .background(PeekitColors.Ground)
+            .testTag("library"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
+        item(key = "brand") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PeekitCharacter(mood = CharacterMood.IDLE, size = 28.dp, reducedMotion = reducedMotion)
                 Text(stringResource(UiR.string.app_name), style = MaterialTheme.typography.titleLarge, color = PeekitColors.Ink)
             }
         }
 
-        item {
+        item(key = "status") {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 PeekitCharacter(mood = mood, size = 84.dp, reducedMotion = reducedMotion)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (state.isUnlocked) {
-                            "$readyInWindow of your videos are ready"
-                        } else {
-                            "$readyInWindow of your $windowTotal latest videos are ready"
+                        text = when {
+                            !state.loaded -> "Looking at your library"
+                            counts.total == 0 -> "Nothing added yet"
+                            counts.waiting == 0 -> "All ${counts.done} are ready"
+                            else -> "${counts.done} of ${counts.total} are ready"
                         },
                         style = MaterialTheme.typography.headlineLarge,
                         color = PeekitColors.Ink,
                     )
+                    val left = state.waitingEstimate
                     Text(
-                        text = if (state.isRunning) "You can keep using your device." else "Processing stays on this phone.",
+                        text = when {
+                            left == null -> "Everything stays on this phone."
+                            state.isRunning && left.measured -> "Time left: ${left.label()}. You can keep using your phone."
+                            state.isRunning -> "Time left, first guess: ${left.label()}. You can keep using your phone."
+                            else -> "Reading the rest takes ${left.label()}."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = PeekitColors.MutedText,
                     )
-                    LibraryWave(jobs = state.jobs.take(20), activeId = state.activeJob?.mediaId)
+                    ReadyBar(done = counts.done, total = counts.total)
                 }
             }
         }
 
-        item {
+        item(key = "action") {
             if (state.isRunning) {
                 PeekitPrimaryButton(
                     text = "Pause",
@@ -126,7 +143,7 @@ fun ProcessingScreen(
                 )
             } else {
                 PeekitPrimaryButton(
-                    text = "Process now",
+                    text = if (counts.waiting > 0) "Process now" else "Check for new files",
                     onClick = viewModel::processNow,
                     onDarkOrCobalt = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -134,134 +151,224 @@ fun ProcessingScreen(
             }
         }
 
-        if (!state.isUnlocked && state.lockedVideoCount > 0) {
-            item {
-                Text(
-                    text = "${state.lockedVideoCount} older videos stay locked until you unlock.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PeekitColors.DeepCobalt,
-                    modifier = Modifier.clickable(onClick = onOpenUnlock),
+        healthNotice(state.health)?.let { (title, message) ->
+            item(key = "health") {
+                StateNoticeCard(title = title, message = message, icon = Icons.Outlined.Pause)
+            }
+        }
+
+        if (state.loaded) {
+            item(key = "scope") {
+                ScopeCard(
+                    state = state,
+                    onAddEverything = { confirmEverything = true },
+                    onOnlyLatest = { viewModel.setIncludeEverything(false) },
                 )
             }
         }
 
-        state.health?.let { health ->
-            if (health.isLowStorage) {
-                item {
-                    StateNoticeCard(
-                        title = "Low storage",
-                        message = "Processing is paused because free storage is low. Free up space on this phone to continue.",
-                        icon = Icons.Outlined.Pause,
-                    )
+        item(key = "year") { YearCard(onOpen = onOpenYear) }
+
+        if (state.queue.isNotEmpty()) {
+            item(key = "queue-title") {
+                Text(
+                    text = if (counts.waiting > 0) "Up next" else "Ready to search",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PeekitColors.Ink,
+                )
+            }
+            // One row per lazy item, so only the pictures on screen are drawn.
+            items(state.queue.chunked(2), key = { row -> "row-${row.first().mediaId}" }) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { job ->
+                        LibraryTile(job = job, active = job.mediaId == state.activeId, modifier = Modifier.weight(1f))
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-        }
-
-        item {
-            Text("Up next", style = MaterialTheme.typography.headlineMedium, color = PeekitColors.Ink)
-        }
-
-        val upNext = (listOfNotNull(state.activeJob) + state.waitingJobs + state.doneJobs).distinctBy { it.mediaId }
-        if (upNext.isEmpty()) {
-            item {
+            if (state.moreCount > 0) {
+                item(key = "queue-more") {
+                    Text("And ${"%,d".format(state.moreCount)} more.", style = MaterialTheme.typography.bodyMedium, color = PeekitColors.MutedText)
+                }
+            }
+        } else if (state.loaded) {
+            item(key = "empty") {
                 Text(
-                    text = "No videos or images from your folders yet.",
+                    text = "No photos or videos from your folders yet.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = PeekitColors.MutedText,
                 )
             }
-        } else {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    upNext.chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            pair.forEach { job ->
-                                LibraryTile(job = job, modifier = Modifier.weight(1f), onRetry = { viewModel.retryJob(job.mediaId) })
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
+        }
+
+        if (counts.failed > 0) {
+            item(key = "failed-title") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Could not finish ${counts.failed}", style = MaterialTheme.typography.headlineMedium, color = PeekitColors.Ink)
+                    PeekitSecondaryButton(text = "Try all of them again", onClick = viewModel::retryAllFailed)
+                }
+            }
+            items(state.failedJobs.take(10), key = { "failed-${it.mediaId}" }) { job ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(job.name, style = MaterialTheme.typography.titleMedium, color = PeekitColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(job.errorMessage ?: "Could not process this file.", style = MaterialTheme.typography.bodyMedium, color = PeekitColors.ErrorRed)
+                    PeekitSecondaryButton(text = "Try again", onClick = { viewModel.retryJob(job.mediaId) })
                 }
             }
         }
 
         if (state.folders.isNotEmpty()) {
-            item { Text("Folders", style = MaterialTheme.typography.headlineMedium, color = PeekitColors.Ink) }
-            state.folders.forEach { folder ->
-                item {
-                    val enabled = state.selectedFolders.isEmpty() || folder.name in state.selectedFolders
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(folder.name, style = MaterialTheme.typography.titleMedium, color = PeekitColors.Ink)
-                            Text(
-                                "${folder.videoCount} videos · ${folder.imageCount} images",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PeekitColors.MutedText,
-                            )
-                        }
-                        Switch(
-                            checked = enabled,
-                            onCheckedChange = { viewModel.toggleFolder(folder.name) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = PeekitColors.SurfaceWhite,
-                                checkedTrackColor = PeekitColors.Cobalt,
-                            ),
+            item(key = "folders-title") {
+                Text("Folders", style = MaterialTheme.typography.headlineMedium, color = PeekitColors.Ink)
+            }
+            val on = state.folders.count { state.selectedFolders.isEmpty() || it.name in state.selectedFolders }
+            items(state.folders, key = { "folder-${it.name}" }) { folder ->
+                val enabled = state.selectedFolders.isEmpty() || folder.name in state.selectedFolders
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(folder.name, style = MaterialTheme.typography.titleMedium, color = PeekitColors.Ink)
+                        Text(
+                            folder.countLabel(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PeekitColors.MutedText,
                         )
                     }
-                }
-            }
-        }
-
-        if (state.failedJobs.isNotEmpty()) {
-            item { Text("Could not finish", style = MaterialTheme.typography.headlineMedium, color = PeekitColors.Ink) }
-            state.failedJobs.forEach { job ->
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(job.name, style = MaterialTheme.typography.titleMedium, color = PeekitColors.Ink)
-                        Text(job.errorMessage ?: "Could not process this file.", style = MaterialTheme.typography.bodyMedium, color = PeekitColors.ErrorRed)
-                        PeekitSecondaryButton(text = "Retry", onClick = { viewModel.retryJob(job.mediaId) })
-                    }
+                    Switch(
+                        checked = enabled,
+                        // Peekit needs at least one folder.
+                        enabled = !(enabled && on == 1),
+                        onCheckedChange = { viewModel.toggleFolder(folder.name) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = PeekitColors.SurfaceWhite,
+                            checkedTrackColor = PeekitColors.Cobalt,
+                        ),
+                    )
                 }
             }
         }
 
         if (BuildConfig.DEBUG && onOpenSpeedCheck != null) {
-            item { PeekitSecondaryButton(text = "Speed check", onClick = onOpenSpeedCheck) }
+            item(key = "speed") { PeekitSecondaryButton(text = "Speed check", onClick = onOpenSpeedCheck) }
         }
+    }
 
-        item { Spacer(Modifier.height(12.dp)) }
+    if (confirmEverything) {
+        val estimate = state.everythingEstimate
+        AlertDialog(
+            onDismissRequest = { confirmEverything = false },
+            title = { Text("Add everything?") },
+            text = {
+                Text(
+                    buildString {
+                        append("Peekit will read ${state.notAdded.describe()} more. ")
+                        if (estimate != null) {
+                            append(
+                                if (estimate.measured) "At the speed of this phone, that takes ${estimate.label()}. "
+                                else "A first guess is ${estimate.label()}. Peekit knows better once it has read a few of yours. ",
+                            )
+                        }
+                        append("Keep your phone plugged in for a big library. You can pause at any time, and search what is ready while it works.")
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmEverything = false
+                        viewModel.setIncludeEverything(true)
+                    },
+                ) { Text("Add everything") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEverything = false }) { Text("Not now") }
+            },
+        )
+    }
+}
+
+private fun healthNotice(health: DeviceHealthSnapshot?): Pair<String, String>? = when {
+    health == null -> null
+    health.isLowStorage -> "Low storage" to "Reading is paused. Free up some space on this phone to continue."
+    health.isLowBattery -> "Low battery" to "Reading is paused below 15%. Plug in your phone to continue."
+    health.isHot -> "Your phone is hot" to "Reading is paused until it cools down."
+    else -> null
+}
+
+private fun plural(count: Int, noun: String): String = "%,d %s%s".format(count, noun, if (count == 1) "" else "s")
+
+private fun LibraryLoad.describe(): String = listOfNotNull(
+    plural(photos, "photo").takeIf { photos > 0 },
+    plural(videos, "video").takeIf { videos > 0 },
+).joinToString(" and ")
+
+private fun FolderSummary.countLabel(): String = listOfNotNull(
+    plural(videoCount, "video").takeIf { videoCount > 0 },
+    plural(imageCount, "photo").takeIf { imageCount > 0 },
+).joinToString(", ")
+
+/** Says what Peekit reads now, what is left on the phone, and how long the rest would take. */
+@Composable
+private fun ScopeCard(
+    state: ProcessingUiState,
+    onAddEverything: () -> Unit,
+    onOnlyLatest: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PeekitRadius.Card))
+            .background(PeekitColors.PaleBlue)
+            .padding(18.dp)
+            .testTag("scope-card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = if (state.includeEverything) {
+                "Reading everything"
+            } else {
+                "Your latest ${LibraryScope.LATEST_PHOTOS} photos and ${LibraryScope.LATEST_VIDEOS} videos"
+            },
+            style = MaterialTheme.typography.titleLarge,
+            color = PeekitColors.Ink,
+        )
+        val estimate = state.everythingEstimate
+        Text(
+            text = when {
+                state.includeEverything -> "Every photo and video in your folders is included."
+                estimate == null -> "That is everything in your folders."
+                else -> "There are ${state.notAdded.describe()} more on this phone. Adding them is free, it just takes longer: ${estimate.label()}" +
+                    if (estimate.measured) "." else ", as a first guess."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = PeekitColors.Ink,
+        )
+        if (state.includeEverything) {
+            PeekitSecondaryButton(text = "Only read the latest", onClick = onOnlyLatest)
+        } else if (estimate != null) {
+            PeekitPrimaryButton(text = "Add everything", onClick = onAddEverything, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 
 @Composable
-private fun LibraryWave(jobs: List<JobWithMedia>, activeId: Long?) {
+private fun ReadyBar(done: Int, total: Int) {
+    val fraction by animateFloatAsState(if (total == 0) 0f else done.toFloat() / total, label = "ready")
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp),
+            .height(12.dp),
     ) {
-        if (jobs.isEmpty()) {
-            drawLine(PeekitColors.Line, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 4.dp.toPx())
-            return@Canvas
-        }
-        val step = size.width / jobs.size
-        jobs.forEachIndexed { index, job ->
-            val done = job.status == IndexStatus.DONE
-            val running = job.mediaId == activeId
-            val h = size.height * if (done || running) 0.86f else 0.42f
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(PeekitColors.Line, cornerRadius = radius)
+        if (fraction > 0f) {
             drawRoundRect(
-                color = when {
-                    done -> PeekitColors.Cobalt
-                    running -> PeekitColors.Yellow
-                    else -> PeekitColors.Line
-                },
-                topLeft = Offset(index * step + step * 0.22f, (size.height - h) / 2f),
-                size = Size(step * 0.5f, h),
-                cornerRadius = CornerRadius(8f, 8f),
+                color = PeekitColors.Cobalt,
+                size = Size((size.width * fraction).coerceAtLeast(size.height), size.height),
+                cornerRadius = radius,
             )
         }
     }
@@ -270,8 +377,8 @@ private fun LibraryWave(jobs: List<JobWithMedia>, activeId: Long?) {
 @Composable
 private fun LibraryTile(
     job: JobWithMedia,
+    active: Boolean,
     modifier: Modifier = Modifier,
-    onRetry: () -> Unit,
 ) {
     val ready = job.status == IndexStatus.DONE
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -280,27 +387,22 @@ private fun LibraryTile(
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
                 .clip(RoundedCornerShape(PeekitRadius.Thumbnail))
-                .background(if (ready) PeekitColors.Ink else PeekitColors.Wash),
+                .background(PeekitColors.Wash),
         ) {
             AsyncImage(
                 model = job.contentUri,
                 contentDescription = job.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                alpha = if (ready) 1f else 0.35f,
+                alpha = if (ready || active) 1f else 0.45f,
             )
-            if (job.status == IndexStatus.RUNNING && job.durationMs > 0L) {
-                val wipe = (job.positionMs.toFloat() / job.durationMs.toFloat()).coerceIn(0f, 1f)
+            if (active) {
+                val read = if (job.durationMs > 0L) (job.positionMs.toFloat() / job.durationMs).coerceIn(0f, 1f) else 0f
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(PeekitColors.Ink.copy(alpha = 0.28f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(wipe)
-                        .fillMaxSize()
-                        .background(PeekitColors.Cobalt.copy(alpha = 0.18f)),
+                        .fillMaxHeight()
+                        .fillMaxWidth(read)
+                        .background(PeekitColors.Cobalt.copy(alpha = 0.45f)),
                 )
             }
             if (ready) {
@@ -313,24 +415,23 @@ private fun LibraryTile(
                         .background(PeekitColors.Mint),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("✓", color = PeekitColors.Ink, style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = PeekitColors.Ink, modifier = Modifier.size(15.dp))
                 }
             }
         }
         Text(job.name, style = MaterialTheme.typography.titleMedium, color = PeekitColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            text = when (job.status) {
-                IndexStatus.DONE -> "Ready to search"
-                IndexStatus.RUNNING -> "Listening, ${formatTimestamp(job.positionMs)}"
-                IndexStatus.FAILED -> job.errorMessage ?: "Could not process"
-                IndexStatus.PAUSED -> "Paused at ${formatTimestamp(job.positionMs)}"
-                IndexStatus.WAITING -> if (job.durationMs > 0) "${formatTimestamp(job.durationMs)} long" else "Waiting"
+            text = when {
+                ready -> "Ready to search"
+                active && job.type == MediaType.VIDEO -> "Reading, ${formatTimestamp(job.positionMs)}"
+                active -> "Reading"
+                job.positionMs > 0L -> "Paused at ${formatTimestamp(job.positionMs)}"
+                job.durationMs > 0L -> "${formatTimestamp(job.durationMs)} long"
+                else -> "Waiting"
             },
             style = MaterialTheme.typography.bodySmall,
             color = PeekitColors.MutedText,
+            maxLines = 1,
         )
-        if (job.status == IndexStatus.FAILED) {
-            Text("Retry", color = PeekitColors.Cobalt, modifier = Modifier.clickable(onClick = onRetry).padding(vertical = 8.dp))
-        }
     }
 }

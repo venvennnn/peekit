@@ -55,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -202,8 +203,8 @@ class ShareActivity : ComponentActivity() {
                                     onClick = {
                                         saving = true
                                         scope.launch {
-                                            copyAndQueueMedia(sharedStream, meta, isVideo, processNow = true)
-                                            savedMessage = "Saved and started processing."
+                                            val saved = copyAndQueueMedia(sharedStream, meta, isVideo, processNow = true)
+                                            savedMessage = if (saved) "Saved and started processing." else COPY_FAILED
                                             saving = false
                                         }
                                     },
@@ -215,8 +216,8 @@ class ShareActivity : ComponentActivity() {
                                     onClick = {
                                         saving = true
                                         scope.launch {
-                                            copyAndQueueMedia(sharedStream, meta, isVideo, processNow = false)
-                                            savedMessage = "Saved. Processing will start while charging."
+                                            val saved = copyAndQueueMedia(sharedStream, meta, isVideo, processNow = false)
+                                            savedMessage = if (saved) "Saved. Processing will start while charging." else COPY_FAILED
                                             saving = false
                                         }
                                     },
@@ -266,13 +267,23 @@ class ShareActivity : ComponentActivity() {
         meta: SharedMeta,
         isVideo: Boolean,
         processNow: Boolean,
-    ) = withContext(Dispatchers.IO) {
+    ): Boolean = withContext(Dispatchers.IO) {
         val sharedDir = File(filesDir, "shared_media").apply { mkdirs() }
         val safeName = meta.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val destFile = File(sharedDir, "${System.currentTimeMillis()}_$safeName")
 
-        contentResolver.openInputStream(uri)?.use { input ->
-            destFile.outputStream().use { output -> input.copyTo(output) }
+        val copied = try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                destFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: 0L
+        } catch (e: IOException) {
+            0L
+        } catch (e: SecurityException) {
+            0L
+        }
+        if (copied <= 0L) {
+            destFile.delete()
+            return@withContext false
         }
 
         val nowSec = System.currentTimeMillis() / 1000L
@@ -305,10 +316,8 @@ class ShareActivity : ComponentActivity() {
                 )
             )
         }
-        scheduler.enqueueDiscoveryAndProcessing(
-            overrideCharging = processNow,
-            chargeOnlyVideos = !processNow && isVideo,
-        )
+        if (processNow) scheduler.processNow() else scheduler.processInBackground()
+        true
     }
 
     private fun querySharedMeta(uri: Uri): SharedMeta {
@@ -326,6 +335,10 @@ class ShareActivity : ComponentActivity() {
                 }
         }
         return SharedMeta(name, size)
+    }
+
+    private companion object {
+        const val COPY_FAILED = "Could not copy this file. Check your free storage and share it again."
     }
 
     private data class SharedMeta(val name: String, val sizeBytes: Long)

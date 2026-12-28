@@ -30,6 +30,15 @@ interface MediaDao {
     @Query("SELECT * FROM media_items WHERE available = 1 ORDER BY date_added_sec DESC, date_modified_sec DESC")
     suspend fun getAllAvailable(): List<MediaItemEntity>
 
+    @Query("SELECT * FROM media_items WHERE source = 'LOCAL'")
+    suspend fun getAllLocal(): List<MediaItemEntity>
+
+    @Query("SELECT content_uri FROM media_items WHERE source = 'LOCAL' AND available = 1")
+    fun observeLocalUris(): Flow<List<String>>
+
+    @Query("UPDATE media_items SET duration_ms = :durationMs WHERE id = :mediaId")
+    suspend fun updateDuration(mediaId: Long, durationMs: Long)
+
     @Query("SELECT * FROM media_items WHERE available = 1 AND type = :type ORDER BY date_added_sec DESC, date_modified_sec DESC")
     suspend fun getAvailableByType(type: MediaType): List<MediaItemEntity>
 
@@ -62,6 +71,18 @@ interface MediaDao {
 
     @Query("DELETE FROM media_items")
     suspend fun deleteAll()
+}
+
+/** Totals for the Library and Search screens, counted by the database instead of loading every row. */
+data class IndexCounts(
+    val done: Int = 0,
+    val waiting: Int = 0,
+    val failed: Int = 0,
+    val waitingPhotos: Int = 0,
+    val waitingVideos: Int = 0,
+    val waitingVideoMs: Long = 0L,
+) {
+    val total: Int get() = done + waiting
 }
 
 data class JobWithMedia(
@@ -113,9 +134,34 @@ interface IndexJobDao {
             END,
             CASE m.type WHEN 'IMAGE' THEN 0 ELSE 1 END,
             m.date_added_sec DESC
+        LIMIT :limit
         """
     )
-    fun observeAllWithMedia(): Flow<List<JobWithMedia>>
+    fun observeQueue(limit: Int): Flow<List<JobWithMedia>>
+
+    @Query(
+        """
+        SELECT
+            COALESCE(SUM(j.status = 'DONE'), 0) AS done,
+            COALESCE(SUM(j.status IN ('WAITING', 'PAUSED', 'RUNNING')), 0) AS waiting,
+            COALESCE(SUM(j.status = 'FAILED'), 0) AS failed,
+            COALESCE(SUM(j.status IN ('WAITING', 'PAUSED', 'RUNNING') AND m.type = 'IMAGE'), 0) AS waitingPhotos,
+            COALESCE(SUM(j.status IN ('WAITING', 'PAUSED', 'RUNNING') AND m.type = 'VIDEO'), 0) AS waitingVideos,
+            COALESCE(SUM(CASE WHEN j.status IN ('WAITING', 'PAUSED', 'RUNNING') AND m.type = 'VIDEO'
+                THEN m.duration_ms ELSE 0 END), 0) AS waitingVideoMs
+        FROM index_jobs j
+        INNER JOIN media_items m ON m.id = j.media_id
+        WHERE m.available = 1
+        """
+    )
+    fun observeCounts(): Flow<IndexCounts>
+
+    /** A job can be left as RUNNING when Android closes the app. Nothing is running before a worker starts. */
+    @Query("UPDATE index_jobs SET status = 'PAUSED' WHERE status = 'RUNNING'")
+    suspend fun pauseInterrupted()
+
+    @Query("UPDATE index_jobs SET status = 'WAITING', error_code = NULL, error_message = NULL, updated_at_ms = :nowMs WHERE status = 'FAILED'")
+    suspend fun retryAllFailed(nowMs: Long = System.currentTimeMillis())
 
     @Query("SELECT * FROM index_jobs")
     suspend fun getAll(): List<IndexJobEntity>

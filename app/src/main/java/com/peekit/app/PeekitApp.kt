@@ -25,6 +25,7 @@ class PeekitApp : Application(), Configuration.Provider, SingletonImageLoader.Fa
     override fun newImageLoader(context: android.content.Context): ImageLoader =
         ImageLoader.Builder(context)
             .components {
+                add(PhoneThumbnailFetcher.Factory(context.applicationContext))
                 add(VideoFrameDecoder.Factory())
                 add(SvgDecoder.Factory())
             }

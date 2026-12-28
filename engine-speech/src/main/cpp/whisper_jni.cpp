@@ -12,6 +12,24 @@
 #define LOG_TAG "PeekitWhisper"
 
 #if PEEKIT_HAS_WHISPER_CPP
+// Whisper can cut a Hindi or Tamil letter in half between two tokens, and emoji use four bytes.
+// NewStringUTF accepts neither and stops the whole app, so let Java decode the bytes instead:
+// anything incomplete becomes a replacement character.
+static jstring toJavaString(JNIEnv* env, const std::string& text) {
+    jclass stringClass = env->FindClass("java/lang/String");
+    jmethodID ctor = env->GetMethodID(stringClass, "<init>", "([BLjava/lang/String;)V");
+    const auto size = static_cast<jsize>(text.size());
+    jbyteArray bytes = env->NewByteArray(size);
+    if (bytes == nullptr) return nullptr;
+    env->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte*>(text.data()));
+    jstring charset = env->NewStringUTF("UTF-8");
+    auto result = static_cast<jstring>(env->NewObject(stringClass, ctor, bytes, charset));
+    env->DeleteLocalRef(charset);
+    env->DeleteLocalRef(bytes);
+    env->DeleteLocalRef(stringClass);
+    return result;
+}
+
 static std::string encodeWords(whisper_context* ctx, int iSegment) {
     const int nTokens = whisper_full_n_tokens(ctx, iSegment);
     std::string words;
@@ -180,7 +198,7 @@ Java_com_peekit_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
                               std::to_string(noSpeech) + "|" +
                               (detectedLang ? detectedLang : "und") + "|" +
                               (text ? text : "") + "||" + words;
-        jstring jEntry = env->NewStringUTF(encoded.c_str());
+        jstring jEntry = toJavaString(env, encoded);
         env->SetObjectArrayElement(result, i, jEntry);
         env->DeleteLocalRef(jEntry);
     }
