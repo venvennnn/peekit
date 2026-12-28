@@ -8,7 +8,7 @@ App name is defined in two places only:
 1. `gradle.properties`: `peekitAppName=Peekit`
 2. `core-ui/src/main/res/values/strings.xml`: `<string name="app_name">Peekit</string>`
 
-Application ID is `com.example.peekit` because the prompt left `[YOUR APP ID]` unfilled. Choose the real ID before the first Play upload; it cannot change after that.
+Application ID is `com.orpheonquests.peekit` (chosen 28 December 2026). It cannot change after the first Play upload.
 
 ### Module Layout
 - `:app` — MainActivity, navigation host, Hilt application, ShareActivity, AndroidManifest
@@ -66,7 +66,7 @@ Exact versions live in `gradle/libs.versions.toml`:
 - Screens get totals from `observeCounts()`, not from the full job list.
 
 ### What looks wrong in the prompt, and how it is handled
-- Application ID was left as `[YOUR APP ID]`. Using `com.example.peekit` until you replace it.
+- Application ID was left as `[YOUR APP ID]`. It is now `com.orpheonquests.peekit`.
 - The prototype still shows sample videos and a desktop layout. The spec wins: real MediaStore files only.
 - "Latest stable" libraries in December 2026 require AGP 9 and Hilt 2.61. The project uses those versions.
 - There is no physical phone or Play Console in this environment, so device timings and overnight 100-video runs cannot be measured here.

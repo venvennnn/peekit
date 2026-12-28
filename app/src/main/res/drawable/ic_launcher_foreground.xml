@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Peekit peeking over a photo. The outer part is hidden by the shape of the phone icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="18">
+        <path android:fillColor="#FFD23F" android:pathData="M15 60V33a21 21 0 0 1 42 0v27z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M18.6 31a8.4 8.4 0 1 0 16.8 0a8.4 8.4 0 1 0 -16.8 0z" />
+        <path android:fillColor="#0C1B4D" android:pathData="M21.96 33.4a5.04 5.04 0 1 0 10.08 0a5.04 5.04 0 1 0 -10.08 0z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M27 31.552a1.68 1.68 0 1 0 3.36 0a1.68 1.68 0 1 0 -3.36 0z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M36.6 31a8.4 8.4 0 1 0 16.8 0a8.4 8.4 0 1 0 -16.8 0z" />
+        <path android:fillColor="#0C1B4D" android:pathData="M39.96 33.4a5.04 5.04 0 1 0 10.08 0a5.04 5.04 0 1 0 -10.08 0z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M45 31.552a1.68 1.68 0 1 0 3.36 0a1.68 1.68 0 1 0 -3.36 0z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M13.5 43.5h45a6.5 6.5 0 0 1 6.5 6.5v42a6.5 6.5 0 0 1 -6.5 6.5h-45a6.5 6.5 0 0 1 -6.5 -6.5v-42a6.5 6.5 0 0 1 6.5 -6.5z" />
+        <path android:fillColor="#8FE0C0" android:pathData="M7 72l17.5-14.5a4 4 0 0 1 5 0L39 65l6.5-5a4 4 0 0 1 4.8 0L65 71.5V98.5H7z" />
+        <path android:fillColor="#F0B51F" android:pathData="M21.8 38.5h0a4.3 4.3 0 0 1 4.3 4.3v2.9a4.3 4.3 0 0 1 -4.3 4.3h-0a4.3 4.3 0 0 1 -4.3 -4.3v-2.9a4.3 4.3 0 0 1 4.3 -4.3z" />
+        <path android:fillColor="#F0B51F" android:pathData="M50.2 38.5h0a4.3 4.3 0 0 1 4.3 4.3v2.9a4.3 4.3 0 0 1 -4.3 4.3h-0a4.3 4.3 0 0 1 -4.3 -4.3v-2.9a4.3 4.3 0 0 1 4.3 -4.3z" />
+    </group>
+</vector>

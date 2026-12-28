@@ -160,6 +160,7 @@ class WholeAppTest {
         assertTrue("no paywall words left", listOf("Unlock", "Restore purchase", "free plan").none { exists(it) })
 
         // Turn the phone while something is typed
+        compose.onNodeWithTag("search-box").performTextClearance()
         compose.onNodeWithTag("search-box").performTextInput("invoice")
         waitForText("1 match in 1 file")
         compose.activityRule.scenario.recreate()
@@ -181,8 +182,12 @@ class WholeAppTest {
         val first = js("document.querySelector('#gate').hidden+' '+document.querySelector('#yrs').textContent+' '+document.querySelector('#mon').textContent")
         say("year choices: $first")
         assertTrue(first, first.startsWith("\"false"))
+        val size = js("innerWidth+' '+innerHeight+' '+document.querySelector('#ph').clientHeight")
+        say("year page size: $size")
+        assertTrue("The page has no height: $size", size.trim('"').split(' ').all { (it.toIntOrNull() ?: 0) > 300 })
         js("document.querySelector('#go').click()")
-        Thread.sleep(12_000)
+        Thread.sleep(16_000)
+        seePictures()
         val story = js("(()=>{const t=__t();return JSON.stringify({at:t.at,n:t.S.n,deck:t.deck.join(' '),tiles:t.n,shots:t.S.shots&&t.S.shots.length,videos:t.S.vids&&t.S.vids.length,colour:t.S.color,title:document.querySelector('#tx h1').textContent})})()")
         say("year story: $story")
         assertTrue(story, story.contains("You kept 326"))
@@ -201,6 +206,18 @@ class WholeAppTest {
         say("year save: $saved")
         assertTrue(saved, saved.contains("Saved to your gallery"))
         js("document.querySelector('#x').click()")
+    }
+
+    /** Looks at the real screen: the first card must show many colours, not one empty blue page. */
+    private fun seePictures() {
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        val colours = HashSet<Int>()
+        for (x in 0 until shot.width step 12) for (y in shot.height / 4 until shot.height * 3 / 4 step 12) {
+            colours += shot.getPixel(x, y) and 0xF0F0F0
+        }
+        say("colours seen on the first year card: ${colours.size}")
+        assertTrue("The year looks empty: ${colours.size} colours", colours.size > 20)
     }
 
     private fun findWebView(view: android.view.View): android.webkit.WebView? {

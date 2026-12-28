@@ -560,7 +560,8 @@ class MediaProcessingWorker @AssistedInject constructor(
         )
 
         val notification: Notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_peekit)
+            .setColor(0xFF1F4BFF.toInt())
             .setContentTitle(title)
             .setContentText("Processed on this phone")
             .setOngoing(true)

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: Android shows only its outline, in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <group android:translateX="0" android:translateY="0">
+        <path android:fillColor="#FFFFFF" android:pathData="M15 43V33a21 21 0 0 1 42 0v10zM23.5 32a5 5 0 1 0 10 0a5 5 0 1 0 -10 0zM38.5 32a5 5 0 1 0 10 0a5 5 0 1 0 -10 0z" android:fillType="evenOdd" />
+        <path android:fillColor="#FFFFFF" android:pathData="M13 46h46a6 6 0 0 1 6 6v7a6 6 0 0 1 -6 6h-46a6 6 0 0 1 -6 -6v-7a6 6 0 0 1 6 -6z" />
+    </group>
+</vector>

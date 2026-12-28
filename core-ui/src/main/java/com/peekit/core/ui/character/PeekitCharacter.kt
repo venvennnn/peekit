@@ -44,28 +44,28 @@ enum class CharacterMood {
 }
 
 private val BodyPath: Path = PathParser().parsePathString(
-    "M18 6h64a14 14 0 0 1 14 14v42a14 14 0 0 1-5 10.500L59 103a14 14 0 0 1-18 0L9 72.500A14 14 0 0 1 4 62V20A14 14 0 0 1 18 6z",
+    "M4 98V52a46 46 0 0 1 92 0v46a10 10 0 0 1-10 10H14a10 10 0 0 1-10-10z",
 ).toPath()
 
 private val ShadePath: Path = PathParser().parsePathString(
-    "M96 48v14a14 14 0 0 1-5 10.500L59 103a14 14 0 0 1-18 0L9 72.500A14 14 0 0 1 4 62V48c0 6 2 9 5 12l32 29a14 14 0 0 0 18 0l32-29c3-3 5-6 5-12z",
+    "M4 88v10a10 10 0 0 0 10 10h72a10 10 0 0 0 10-10V88a10 10 0 0 1-10 10H14a10 10 0 0 1-10-10z",
 ).toPath()
 
 private val HappyEyes: Path = PathParser().parsePathString(
-    "M22 45q11-15 22 0M56 45q11-15 22 0",
+    "M19 51q12-16 24 0M57 51q12-16 24 0",
 ).toPath()
 
 private val ShutEyes: Path = PathParser().parsePathString(
-    "M23 42q10 8 20 0M57 42q10 8 20 0",
+    "M20 46q11 9 22 0M58 46q11 9 22 0",
 ).toPath()
 
-private val Smile: Path = PathParser().parsePathString("M43 63q7 6 14 0").toPath()
-private val FlatMouth: Path = PathParser().parsePathString("M42 67q8-6 16 0").toPath()
-private val Grin: Path = PathParser().parsePathString("M38 60h24c0 18-24 18-24 0z").toPath()
-private val Tongue: Path = PathParser().parsePathString("M43 69c4-4 10-4 14 0-3 5-11 5-14 0z").toPath()
+private val Smile: Path = PathParser().parsePathString("M43 73q7 6 14 0").toPath()
+private val FlatMouth: Path = PathParser().parsePathString("M42 77q8-6 16 0").toPath()
+private val Grin: Path = PathParser().parsePathString("M38 68h24c0 18-24 18-24 0z").toPath()
+private val Tongue: Path = PathParser().parsePathString("M43 77c4-4 10-4 14 0-3 5-11 5-14 0z").toPath()
 
 /**
- * Yellow playhead character drawn from the prototype SVG (`blip`).
+ * The yellow character of the app icon.
  * Hidden from TalkBack. Reacts only to real events passed in by the caller.
  */
 @Composable
@@ -186,15 +186,15 @@ fun PeekitCharacter(
 }
 
 private fun DrawScope.drawOpenEyes(px: Float, py: Float, lid: Float) {
-    val eyeH = 26f * lid
-    val top = 42f - eyeH / 2f
-    drawOval(Color.White, topLeft = Offset(20f, top), size = Size(26f, eyeH))
-    drawOval(Color.White, topLeft = Offset(54f, top), size = Size(26f, eyeH))
+    val eyeH = 34f * lid
+    val top = 46f - eyeH / 2f
+    drawOval(Color.White, topLeft = Offset(14f, top), size = Size(34f, eyeH))
+    drawOval(Color.White, topLeft = Offset(52f, top), size = Size(34f, eyeH))
     if (lid > 0.2f) {
-        drawCircle(PeekitColors.Ink, radius = 7.5f, center = Offset(33f + px, 42f + py))
-        drawCircle(PeekitColors.Ink, radius = 7.5f, center = Offset(67f + px, 42f + py))
-        drawCircle(Color.White, radius = 2.4f, center = Offset(35.5f + px, 39.5f + py))
-        drawCircle(Color.White, radius = 2.4f, center = Offset(69.5f + px, 39.5f + py))
+        drawCircle(PeekitColors.Ink, radius = 10f, center = Offset(31f + px, 48f + py))
+        drawCircle(PeekitColors.Ink, radius = 10f, center = Offset(69f + px, 48f + py))
+        drawCircle(Color.White, radius = 3.4f, center = Offset(34.4f + px, 44.3f + py))
+        drawCircle(Color.White, radius = 3.4f, center = Offset(72.4f + px, 44.3f + py))
     }
 }
 

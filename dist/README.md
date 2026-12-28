@@ -4,7 +4,7 @@
 
 `peekit-debug.apk` is a sideload debug build of Peekit.
 
-- Application ID: `com.example.peekit.debug`
+- Application ID: `com.orpheonquests.peekit.debug`
 - Signed with the Android debug key, so it can be installed on a phone for testing
 - Not a Play Store release build
 
