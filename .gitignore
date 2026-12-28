@@ -21,6 +21,7 @@ keystore.properties
 # Generated / temporary
 *.apk
 *.aab
+!dist/*.apk
 *.log
 .DS_Store
 Thumbs.db
