@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -139,6 +140,9 @@ class SettingsViewModel @Inject constructor(
     }
 }
 
+/** The same address is in the Google Play listing. */
+private const val PRIVACY_POLICY_URL = "https://peekit-website.vercel.app/privacy"
+
 /**
  * Settings screen (Section 10).
  * Visual search row is intentionally omitted from v1 UI.
@@ -152,6 +156,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showClearDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
     var showLicensesDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -346,7 +351,10 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
             title = { Text("Privacy") },
-            text = { Text(stringResource(UiR.string.privacy_local_statement) + "\n\nNo account, no cloud AI, no analytics, and no URL scraping. Index data is excluded from Android cloud backup.") },
+            text = { Text(stringResource(UiR.string.privacy_local_statement) + "\n\nNo account, no ads and no cloud AI. Google's text reader, which is built in, may send Google technical details such as your phone model, but never your files or searches.") },
+            dismissButton = {
+                TextButton(onClick = { runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) } }) { Text("Read the full policy") }
+            },
             confirmButton = {
                 TextButton(onClick = { showPrivacyDialog = false }) { Text("Done") }
             },
