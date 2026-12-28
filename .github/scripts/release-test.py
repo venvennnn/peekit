@@ -62,12 +62,11 @@ def db(q): return sh(f"sqlite3 /data/data/{PKG}/databases/peekit_index.db \"{q}\
 def status(): return dict(l.split('|') for l in db('select status,count(*) from index_jobs group by status').split('\n') if '|' in l)
 def tab(name):
     """The tabs hide behind an open keyboard. Back closes it, but without a keyboard Back would leave the app."""
-    for _ in range(3):
-        low = [n for n in nodes() if n[2] > H * .85 and 'Settings' in n[0]]
-        if low: break
-        if 'type=ime' in sh('dumpsys window InputMethod | grep -E "type=ime.*visible=true"') or 'isVisible=true' in sh('dumpsys window InputMethod | grep isVisible'):
-            sh('input keyevent BACK'); time.sleep(2)
-        else: time.sleep(2)
+    def tabs(): return [n for n in nodes() if n[2] > H * .85 and 'Settings' in n[0]]
+    low = tabs()
+    if not low:
+        sh('input keyevent BACK'); time.sleep(2.5); shot('after-keyboard'); low = tabs()
+        if not low: say('SCREEN', [n for n in nodes() if n[0]][-12:]); fail('The tabs did not come back after the keyboard closed')
     sh(f"input tap {int(W * {'Search': .2, 'Library': .5, 'Settings': .8}[name])} {low[0][2] if low else H - 150}"); time.sleep(1.5); alive()
 W, H = 1080, 2400
 def swipe(up=True, n=1):
@@ -84,7 +83,7 @@ def finish(code):
             print('@@FILE', os.path.basename(f)); print(base64.encodebytes(open(f, 'rb').read()).decode().replace('\n', '')); print('@@END', flush=True)
     sys.exit(1 if 'FATAL' in crash or 'ANR in' in crash or 'Fatal signal' in crash else code)
 
-sh('settings put global stay_on_while_plugged_in 7'); sh('settings put secure show_ime_with_hard_keyboard 0')
+sh('settings put global stay_on_while_plugged_in 7'); sh('settings put secure show_ime_with_hard_keyboard 1')
 say(adb('root')); time.sleep(5); adb('wait-for-device')
 if os.environ.get('SEND'): H = 1920; sh('wm size 1080x1920')
 # The Android 11 phone keeps animations off, as battery saver does. The others move like most phones.
