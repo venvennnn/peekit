@@ -82,6 +82,9 @@ def finish(code):
 sh('settings put global stay_on_while_plugged_in 7'); sh('settings put secure show_ime_with_hard_keyboard 0')
 say(adb('root')); time.sleep(5); adb('wait-for-device')
 if os.environ.get('SEND'): H = 1920; sh('wm size 1080x1920')
+# The Android 11 phone keeps animations off, as battery saver does. The others move like most phones.
+if '30' not in sh('getprop ro.build.version.sdk'):
+    for a in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'): sh(f'settings put global {a} 1')
 sh('settings put global sysui_demo_allowed 1')
 def tidy():
     for c in ('enter', 'clock -e hhmm 1000', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e fully true', 'network -e mobile hide', 'notifications -e visible false'):
@@ -170,7 +173,13 @@ tap('Your year in photos'); time.sleep(5); shot('13-year-0')
 if find('One update needed'): say('This phone has an old web view, as expected on Android 11'); sh('input keyevent BACK')
 else:
     tap('Show me my year', secs=60)
-    for i in range(1, 22): time.sleep(2.2); shot(f'13-year-{i}')
+    seen = set()
+    for i in range(1, 27):
+        time.sleep(1.5); shot(f'13-year-{i}')
+        t = subprocess.run(['tesseract', f'shots/13-year-{i}.png', '-', '--psm', '11'], capture_output=True, text=True).stdout
+        seen.add(' '.join(t.split())[:60])
+    say('year cards', seen)
+    if len(seen) < 4: fail(f'The year does not move: {seen}')
     sh('input keyevent BACK')
 time.sleep(2); alive()
 sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(3); alive(); sh('settings put system user_rotation 0'); time.sleep(3)
