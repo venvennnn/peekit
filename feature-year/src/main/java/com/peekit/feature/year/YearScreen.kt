@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -95,6 +96,9 @@ fun YearScreen(
             .testTag("year"),
         factory = {
             WebView(context).apply {
+                // Without this, a WebView tells its page that the screen has no height, and a
+                // full-screen page like this one comes out blank.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(PeekitColors.Cobalt.toArgb())
                 overScrollMode = WebView.OVER_SCROLL_NEVER
                 isVerticalScrollBarEnabled = false
