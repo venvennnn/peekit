@@ -64,6 +64,7 @@ data class FoldersUiState(
     val folders: List<FolderSummary> = emptyList(),
     val selectedNames: Set<String> = emptySet(),
     val chargeOnlyVideos: Boolean = true,
+    val loadError: String? = null,
 )
 
 @HiltViewModel
@@ -77,9 +78,19 @@ class FoldersViewModel @Inject constructor(
 
     fun load() {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true) }
+            _state.update { it.copy(loading = true, loadError = null) }
             val prefs = preferencesRepository.settingsFlow.first()
-            val folders = scanner.loadFolderSummaries()
+            val folders = runCatching { scanner.loadFolderSummaries() }.getOrElse { error ->
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        folders = emptyList(),
+                        selectedNames = emptySet(),
+                        loadError = error.message ?: "Could not read folders from this phone.",
+                    )
+                }
+                return@launch
+            }
             val initialSelection = if (prefs.selectedFolders.isNotEmpty()) {
                 prefs.selectedFolders.intersect(folders.map { it.name }.toSet())
             } else {
@@ -91,6 +102,7 @@ class FoldersViewModel @Inject constructor(
                     folders = folders,
                     selectedNames = initialSelection,
                     chargeOnlyVideos = prefs.chargeOnlyVideos,
+                    loadError = null,
                 )
             }
         }
@@ -180,6 +192,16 @@ fun ChooseFoldersScreen(
                     ) {
                         CircularProgressIndicator(color = PeekitColors.Cobalt)
                     }
+                }
+            } else if (state.loadError != null) {
+                item {
+                    StateNoticeCard(
+                        title = "Could not load folders",
+                        message = state.loadError ?: "Could not read folders from this phone.",
+                        icon = Icons.Outlined.Folder,
+                        actionLabel = "Try again",
+                        onAction = { viewModel.load() },
+                    )
                 }
             } else if (state.folders.isEmpty()) {
                 item {

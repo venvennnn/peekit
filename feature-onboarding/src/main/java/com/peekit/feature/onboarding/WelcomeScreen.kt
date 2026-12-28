@@ -100,13 +100,14 @@ fun WelcomeScreen(
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { _ ->
+    ) { grants ->
         val updated = currentMediaAccessLevel(context)
         accessLevel = updated
-        if (updated == MediaAccessLevel.NONE) {
+        val grantedFromDialog = grants.values.any { it }
+        if (updated == MediaAccessLevel.NONE && !grantedFromDialog) {
             deniedOnce = true
         } else {
-            onContinue(updated)
+            onContinue(if (updated == MediaAccessLevel.NONE) MediaAccessLevel.PARTIAL else updated)
         }
     }
 
