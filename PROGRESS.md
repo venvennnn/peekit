@@ -1,13 +1,16 @@
-# PROGRESS.md — Momentiko
+# PROGRESS.md — Peekit
 
 Build order from section 13. Updated after each verified step.
 
-- [x] **0. Environment & Design Review** — Unpacked all 10 screens from `Playhead – local video search app.html`, documented tokens/copy/overrides in `DECISIONS.md`, installed portable OpenJDK 17.0.21, Gradle 8.11.1, Android SDK 36, NDK 28.2.13676358, and CMake 3.22.1.
-- [x] **1. Foundation** — 11-module Gradle project, version catalog (`gradle/libs.versions.toml`), single-source app name (`Momentiko`), `:core-ui` theme (dynamic color disabled) + tokens + components, `:core-data` Room DB + FTS4 + DataStore + MediaStore scanner, `:feature-onboarding` (Welcome + Folders with partial access handling), single-activity navigation shell.
-- [x] **2. Engines** — `:engine-speech` (`SpeechEngine`, whisper.cpp NDK/JNI bridge compiled for `arm64-v8a` & `x86_64` with verified `0x4000` 16 KB page alignment, tiny/base model manager, VAD/hallucination filter, overlap dedup) + `:engine-ocr` (`TextEngine`, bundled ML Kit Latin + Devanagari, `VisualEngine` placeholder). Unit tests passed (`:engine-speech:testDebugUnitTest`). Note: full `whisper.cpp` C++ source & `.bin` model weights are not yet placed in `engine-speech/src/main/cpp/third_party/whisper.cpp` / device storage — honest stub JNI returns `NATIVE_ENGINE_MISSING` rather than faking transcripts.
-- [x] **3. Processing** — `:core-media` (`MediaExtractorPcmSource`, `ImageHash`, `FrameSampler`, `DeviceHealthMonitor`, `ClipExporter`), `:feature-processing` (`ProcessingScheduler`, resumable `MediaProcessingWorker`, `mediaProcessing` FGS notification + pause receiver, `ProcessingScreen`, debug-only `SpeedCheckScreen`).
-- [x] **4. Search** — FTS4 indexing, ICU transliteration + safe escaping (`TextNormalizer`), `MomentikoSearchEngine` (ranking, filters, typo fallback, locked match counting), `:feature-search` Home (`Main`, `HomeQueue`) & Results (`Results`). Unit tests passed (`:core-data:testDebugUnitTest`).
-- [x] **5. Player** — `:feature-player` Media3 ExoPlayer opening at target second, real-level waveform scrubber with match markers, prev/next match, Spoken Transcript & On-Screen Text tabs, auto-scroll pausing on user scroll, Copy text, Share 15s clip (`Media3 Transformer`), Open original.
-- [x] **6. Sharing & Settings** — Lightweight translucent `ShareActivity` (copies files, saves links only with no scraping), `:feature-settings` `SettingsScreen` (real model sizes, index DB size, language, model choice, charging/auto toggles, folders, clear index, privacy & licences dialogs), empty/error/missing/low-storage states.
-- [x] **7. Unlock** — `BillingManager` (Play Billing `unlock_unlimited`, live price, ack, pending/cancel/restore/refund, offline cache), `FreeTierPolicy` moving 20-video window + unlimited images, locked match count line, `UnlockScreen`. Unit tests passed.
-- [x] **8. Release** — Debug APK (`:app:assembleDebug`) and release AAB (`:app:bundleRelease`) both built & passed `lintVitalRelease` + R8 minification. Merged manifest audited (`INTERNET` origin traced to `transport-backend-cct:3.1.8`). 16 KB ELF page alignment verified (`0x4000`). Draft Play Store docs created in `docs/`. Signing key, Play Console setup, real-device tests, Figtree `.ttf` font files, and bundling `whisper.cpp` source + quantized model binaries remain on the user's side.
+- [x] **0. Design review** — Read `peekit-android-prompt.md`, `design/source/src.html`, `design/source/app.js`, and `design/preview`. Spec wins over prototype stand-ins.
+- [x] **1. Foundation** — Peekit modules, theme, SVG character, navigation, Room, permissions, MediaStore folders.
+- [x] **2. Engines** — whisper.cpp v1.9.6 + bundled tiny/base q5_1 models, ML Kit Latin + Devanagari. Host `whisper-cli` transcribed licensed `testdata/jfk.wav`. Android JNI path is not yet run on a phone.
+- [x] **3. Processing** — Resumable pipeline, queue, charging rule, notification, Library with real counts, folder switches, debug Speed check.
+- [x] **4. Search** — Index, ranking, filters, Search screen, peek, sticky bar, card appear motion, highlighter swipe.
+- [x] **5. Player** — Drag-to-close, seek, word times when Whisper saved them, waveform from real levels, clip share, Show file.
+- [x] **6. Sharing & settings** — Share sheet with Now / While charging, saved links, settings, empty/error states.
+- [x] **7. Unlock** — Billing, 20-video window, locked matches, unlock sheet with paint/pasta/router art.
+- [x] **8. Motion pass** — Springs, peek, card appear, highlighter swipe, player drag-to-close, unlock sheet drag. Side-by-side prototype comparison and real-phone frame timing are not confirmed. Shared-element open from a result card is still incomplete.
+- [x] **9. Release** — Unit tests passed. Debug APK and release AAB built. Store drafts written. Device, Play Billing sandbox, overnight 100-video run, Compose/Macrobenchmark, and Play upload signing still need a phone and Play Console.
+
+Current status: debug assemble and unit tests succeeded. Release AAB built. Remaining work needs a physical phone, a Play signing key, and Play Console.

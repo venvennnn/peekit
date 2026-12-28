@@ -20,8 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-val momentikoAppName: String by settings
-rootProject.name = momentikoAppName
+rootProject.name = providers.gradleProperty("peekitAppName").get()
 
 include(":app")
 include(":core-ui")

@@ -1,14 +1,14 @@
-# Momentiko — Privacy Policy (Draft)
+# Peekit — Privacy Policy (Draft)
 
 > **Draft for review and hosting prior to Play Console submission.**
 
-**Momentiko** is built so your videos, screen recordings, screenshots, transcripts, and searches stay on your device.
+**Peekit** is built so your videos, screen recordings, screenshots, transcripts, and searches stay on your device.
 
 ## What we do NOT collect
 - No account registration, name, email, or phone number.
 - No video, audio, image, transcript, on-screen text, or search term uploads.
 - No advertising identifiers, analytics SDKs, or behavioral tracking.
-- No fetching or scraping of links you share into Momentiko.
+- No fetching or scraping of links you share into Peekit.
 
 ## How processing works
 All speech-to-text (whisper.cpp) and text recognition (bundled ML Kit Text Recognition v2) run locally on your Android device. Your original media files are never modified, moved, or deleted.
@@ -22,7 +22,12 @@ All speech-to-text (whisper.cpp) and text recognition (bundled ML Kit Text Recog
 The local search index, transcripts, extracted on-screen text, and temporary thumbnails are excluded from Android cloud backup and device transfer.
 
 ## Purchases
-Momentiko offers a single optional one-time in-app purchase (`unlock_unlimited`) processed by Google Play Billing. We do not receive or store your payment card details.
+Peekit offers a single optional one-time in-app purchase (`unlock_unlimited`) processed by Google Play Billing. We do not receive or store your payment card details.
+
+## Libraries that can use the network
+Peekit itself does not declare the Internet permission and does not upload your media, transcripts, or searches. The merged app can still receive `INTERNET` from Google libraries:
+- Google Play Billing needs network access to complete or restore `unlock_unlimited`.
+- Bundled ML Kit Text Recognition pulls in Google DataTransport (`transport-backend-cct`). That component can send ML Kit / Play services diagnostics to Google. Peekit does not send transcripts, file names, or search terms through it.
 
 ## Contact
 Add your support email address before publishing.
