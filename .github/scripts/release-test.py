@@ -124,7 +124,6 @@ if find('Process now'): tap('Process now')
 # Move around quickly while files are being read.
 for i in range(14):
     for t in ('Settings', 'Search', 'Library'):
-        f = [(n[1], n[2]) for n in nodes()] if False else None
         x = {'Search': .2, 'Library': .5, 'Settings': .8}[t]; sh(f'input tap {int(W*x)} {H-150}'); time.sleep(.25)
     if i % 3 == 0: swipe(True); swipe(False)
 alive(); say('moved around', status())
@@ -135,7 +134,8 @@ while time.time() < end:
     if not (int(s.get('WAITING', 0)) + int(s.get('PAUSED', 0)) + int(s.get('RUNNING', 0))): break
     if not find('Pause') and find('Process now'): tap('Process now')
     swipe(True); swipe(False); time.sleep(8)
-s = status(); say('finished', s, 'texts', db('select count(*) from screen_texts'), 'speech', db('select count(*) from speech_segments'), db('.tables'))
+s = status(); say('finished', s, 'texts', db('select count(*) from screen_texts'), 'speech', db('select count(*) from speech_segments'))
+say('heard', db('select text from speech_segments'))
 if set(s) != {'DONE'}: fail(f'Not every file was read: {s} ' + db('select error_message,count(*) from index_jobs group by error_message'))
 tidy(); tab('Library'); swipe(False, 4); shot('05-library')
 swipe(True); shot('06-library-2'); swipe(False, 2)
@@ -144,7 +144,7 @@ tab('Search'); time.sleep(1); swipe(False, 2); shot('07-search-home')
 def search(word):
     e = [n for n in nodes() if n[3] == 'android.widget.EditText'] or find('What did you') or [('', W//2, H//3, '')]
     sh(f'input tap {e[0][1]} {e[0][2]}'); time.sleep(1); sh('input keyevent MOVE_END ' + 'DEL '*20); sh('input text ' + word); time.sleep(4)
-    if 'mInputShown=true' in sh('dumpsys input_method'): sh('input keyevent BACK'); time.sleep(1)
+    sh('input keyevent ESCAPE'); time.sleep(1) # Closes the keyboard, and does nothing without one.
 search('deposit'); wait('match'); shot('08-results'); say('RESULTS', [n[0] for n in nodes() if n[0]][:40])
 swipe(True); shot('09-results-2'); swipe(False, 2)
 f = find('Flat visit call')

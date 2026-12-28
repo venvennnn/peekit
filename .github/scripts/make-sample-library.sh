@@ -25,6 +25,7 @@ say() { if command -v pico2wave > /dev/null; then pico2wave -l "$1" -w "$2" "$3"
 talk() { # name, voice, pictures, words
   say "$2" $T/v.wav "$4"; d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $T/v.wav); c=$(echo "$3" | wc -w)
   : > $T/list; for p in $3; do printf "file '%s'\nduration %s\n" "$PWD/$S/video/$p.jpg" "$(python3 -c "print($d/$c)")" >> $T/list; done
+  printf "file '%s'\n" "$PWD/$S/video/$p.jpg" >> $T/list # The last length only counts when the picture is named again.
   ffmpeg -loglevel error -y -f concat -safe 0 -i $T/list -i $T/v.wav -vf "fps=24,scale=1280:720" -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -g 24 -c:a aac -shortest "$O/$1.mp4"
 }
 talk "Flat visit call" en-GB "call costs call" "Hello, and thank you for showing us the flat. The living room gets the evening sun. Before we decide, can we talk about the costs? The security deposit is ninety thousand rupees, and you get it back when you move out. The monthly rent includes the parking space. That sounds good to us."
