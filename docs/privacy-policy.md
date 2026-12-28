@@ -21,12 +21,14 @@ All speech-to-text (whisper.cpp) and text recognition (bundled ML Kit Text Recog
 ## Backups
 The local search index, transcripts, extracted on-screen text, and temporary thumbnails are excluded from Android cloud backup and device transfer.
 
-## Purchases
-Peekit offers a single optional one-time in-app purchase (`unlock_unlimited`) processed by Google Play Billing. We do not receive or store your payment card details.
+## Price
+Peekit is free. It has no purchases, ads or account.
+
+## Your year in photos
+The year in photos is made on your phone from the dates and pictures in your gallery. The page that draws it is inside the app and cannot reach the internet. A picture leaves your phone only if you choose to share it.
 
 ## Libraries that can use the network
 Peekit itself does not declare the Internet permission and does not upload your media, transcripts, or searches. The merged app can still receive `INTERNET` from Google libraries:
-- Google Play Billing needs network access to complete or restore `unlock_unlimited`.
 - Bundled ML Kit Text Recognition pulls in Google DataTransport (`transport-backend-cct`). That component can send ML Kit / Play services diagnostics to Google. Peekit does not send transcripts, file names, or search terms through it.
 
 ## Contact

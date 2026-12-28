@@ -20,12 +20,13 @@ Organisation accounts, and personal accounts created on or before 13 November 20
 4. Open **Library** and tap **Process now**. Leave the phone charging if “Only when plugged in” is on.
 5. After some files are ready, go to **Search**, type a word you know was spoken or shown, tap a timestamp, and confirm the player opens at that second.
 6. Try a second word, a phrase in quotes, and a Hindi word if you have Hindi videos.
-7. Share a video or image into Peekit. Share a link and confirm Peekit saves only the link.
-8. Turn on airplane mode and repeat search and playback.
-9. If you see a crash, a freeze, or a fake-looking result, send the phone model, Android version, and what you tapped.
+7. Open **Your year in photos** from Search or Library, watch it to the end, and save the picture.
+8. Share a video or image into Peekit. Share a link and confirm Peekit saves only the link.
+9. Turn on airplane mode and repeat search and playback.
+10. If you see a crash, a freeze, or a fake-looking result, send the phone model, Android version, and what you tapped.
 
 ## What Peekit does not do
-Peekit does not upload videos, transcripts, or searches. It does not download videos from websites. The free plan searches images and the 20 latest videos. Older videos stay locked until the one-time `unlock_unlimited` purchase.
+Peekit does not upload videos, transcripts, or searches. It does not download videos from websites. It is completely free: no purchases, ads or account. It starts with the latest 250 photos and 50 videos. **Library → Add everything** reads the rest and shows how long that takes.
 
 ## Photo and video permission
 Testers should grant library access. Without it, Peekit cannot find spoken words or on-screen text in the user’s own files.

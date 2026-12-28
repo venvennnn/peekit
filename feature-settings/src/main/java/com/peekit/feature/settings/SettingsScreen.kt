@@ -1,13 +1,10 @@
 package com.peekit.feature.settings
 
-import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,22 +12,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Policy
-import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -38,25 +30,19 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.peekit.core.data.billing.FreeTierPolicy
 import com.peekit.core.data.db.IndexJobDao
 import com.peekit.core.data.db.MediaDao
 import com.peekit.core.data.db.PeekitDatabase
@@ -68,10 +54,6 @@ import com.peekit.core.data.model.SpeechModelOption
 import com.peekit.core.data.prefs.UserPreferencesRepository
 import com.peekit.core.data.prefs.UserSettings
 import com.peekit.core.ui.R as UiR
-import com.peekit.core.ui.components.PeekitArt
-import com.peekit.core.ui.components.PeekitPrimaryButton
-import com.peekit.core.ui.components.PeekitSecondaryButton
-import com.peekit.core.ui.components.PrivacyBadge
 import com.peekit.core.ui.components.formatFileSize
 import com.peekit.core.ui.theme.PeekitColors
 import com.peekit.core.ui.theme.PeekitRadius
@@ -79,20 +61,20 @@ import com.peekit.engine.speech.InstalledModelStatus
 import com.peekit.engine.speech.WhisperModelManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
-import javax.inject.Inject
 
 data class SettingsUiState(
     val settings: UserSettings = UserSettings(),
     val modelStatuses: List<InstalledModelStatus> = emptyList(),
     val indexSizeBytes: Long = 0L,
-    val billing: BillingUiState = BillingUiState(),
 )
 
 @HiltViewModel
@@ -100,7 +82,6 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesRepository: UserPreferencesRepository,
     private val modelManager: WhisperModelManager,
-    private val billingManager: BillingManager,
     private val mediaDao: MediaDao,
     private val indexJobDao: IndexJobDao,
     private val speechSegmentDao: SpeechSegmentDao,
@@ -113,26 +94,20 @@ class SettingsViewModel @Inject constructor(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.settingsFlow,
-        billingManager.state,
         refreshTick,
-    ) { settings, billing, _ ->
+    ) { settings, _ ->
         val dbFile = context.getDatabasePath(PeekitDatabase.DATABASE_NAME)
         val dbSize = if (dbFile.exists()) dbFile.length() else 0L
         SettingsUiState(
             settings = settings,
             modelStatuses = modelManager.allStatuses(),
             indexSizeBytes = dbSize,
-            billing = billing.copy(isUnlocked = billing.isUnlocked || settings.isUnlockedOffline),
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.IO).stateIn( // The first visit unpacks the speech models, which must not freeze the screen.
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SettingsUiState(),
     )
-
-    fun connectBilling() = billingManager.startConnection()
-    fun launchUnlock(activity: Activity) = billingManager.launchUnlockFlow(activity)
-    fun restorePurchases() = billingManager.restorePurchases()
 
     fun setChargeOnly(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setChargeOnlyVideos(enabled) }
@@ -171,7 +146,6 @@ class SettingsViewModel @Inject constructor(
 @Composable
 fun SettingsScreen(
     onOpenFolders: () -> Unit,
-    onOpenUnlock: () -> Unit,
     onReplayWelcome: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -179,8 +153,6 @@ fun SettingsScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) { viewModel.connectBilling() }
 
     LazyColumn(
         modifier = Modifier
@@ -208,26 +180,15 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = if (state.billing.isUnlocked) "You're unlocked" else "You're on the free plan",
+                        text = "Peekit is free",
                         style = MaterialTheme.typography.headlineMedium,
                         color = PeekitColors.Ink,
                     )
                     Text(
-                        text = if (state.billing.isUnlocked) {
-                            "Every video on this phone is searchable."
-                        } else {
-                            "All your images and your ${FreeTierPolicy.FREE_VIDEO_LIMIT} latest videos"
-                        },
+                        text = "All of it: every photo, every video, no ads and no account.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = PeekitColors.Ink,
                     )
-                    if (!state.billing.isUnlocked) {
-                        PeekitPrimaryButton(
-                            text = "Unlock all videos",
-                            onClick = onOpenUnlock,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
             }
         }
@@ -261,7 +222,7 @@ fun SettingsScreen(
                             )
                             Text(
                                 text = when {
-                                    !st.nativeReady -> "Native whisper.cpp not bundled"
+                                    !st.nativeReady -> "Not available on this phone"
                                     st.isPresent -> "Ready · ${formatFileSize(st.actualSizeBytes)}"
                                     else -> "Not installed (${formatFileSize(st.option.approximateBytes)} expected)"
                                 },
@@ -287,7 +248,7 @@ fun SettingsScreen(
             SettingsCard(title = "Processing") {
                 ToggleRow(
                     title = "Only when plugged in",
-                    subtitle = "Images are always processed",
+                    subtitle = "Photos are read at any time. Process now also works on battery",
                     checked = state.settings.chargeOnlyVideos,
                     onCheckedChange = viewModel::setChargeOnly,
                 )
@@ -311,7 +272,7 @@ fun SettingsScreen(
                         Column {
                             Text("Folders to search", style = MaterialTheme.typography.titleMedium, color = PeekitColors.Ink)
                             Text(
-                                "${state.settings.selectedFolders.size} selected",
+                                if (state.settings.selectedFolders.isEmpty()) "All folders" else "${state.settings.selectedFolders.size} selected",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = PeekitColors.MutedText,
                             )
@@ -353,7 +314,6 @@ fun SettingsScreen(
         // Purchases & Data
         item {
             SettingsCard(title = "Data & privacy") {
-                ActionRow(Icons.Outlined.Restore, "Restore purchase") { viewModel.restorePurchases() }
                 ActionRow(Icons.Outlined.Policy, "Privacy policy") { showPrivacyDialog = true }
                 ActionRow(Icons.Outlined.Policy, "Open-source licences") { showLicensesDialog = true }
                 ActionRow(Icons.Outlined.DeleteOutline, "Clear search index", tint = PeekitColors.ErrorRed) {
@@ -404,136 +364,6 @@ fun SettingsScreen(
                 TextButton(onClick = { showLicensesDialog = false }) { Text("Done") }
             },
         )
-    }
-}
-
-@Composable
-fun UnlockScreen(
-    onBack: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val activity = context as? Activity
-    val reducedMotion = com.peekit.core.ui.character.rememberReducedMotion()
-    val sheetOffset = remember { androidx.compose.animation.core.Animatable(if (reducedMotion) 0f else 80f) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        viewModel.connectBilling()
-        if (!reducedMotion) {
-            sheetOffset.animateTo(0f, com.peekit.core.ui.motion.PeekitSprings.unlockSheet())
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(PeekitColors.Ink.copy(alpha = 0.45f))
-            .clickable(onClick = onBack),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(0, sheetOffset.value.roundToInt()) }
-                .clip(RoundedCornerShape(topStart = PeekitRadius.Sheet, topEnd = PeekitRadius.Sheet))
-                .background(PeekitColors.Ground)
-                .clickable(enabled = false, onClick = {})
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onVerticalDrag = { _, dragAmount ->
-                            scope.launch { sheetOffset.snapTo((sheetOffset.value + dragAmount).coerceAtLeast(0f)) }
-                        },
-                        onDragEnd = {
-                            scope.launch {
-                                if (sheetOffset.value > 120f) onBack()
-                                else sheetOffset.animateTo(0f, com.peekit.core.ui.motion.PeekitSprings.unlockSheet())
-                            }
-                        },
-                    )
-                }
-                .padding(horizontal = 24.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 42.dp, height = 5.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(PeekitColors.Line),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(168.dp),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PeekitArt(name = "paint", contentDescription = null, modifier = Modifier.weight(1f).height(132.dp))
-                    PeekitArt(name = "pasta", contentDescription = null, modifier = Modifier.weight(1f).height(148.dp))
-                    PeekitArt(name = "router", contentDescription = null, modifier = Modifier.weight(1f).height(132.dp))
-                }
-                com.peekit.core.ui.character.PeekitCharacter(
-                    mood = com.peekit.core.ui.character.CharacterMood.HAPPY,
-                    size = 72.dp,
-                    reducedMotion = reducedMotion,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-            Text(
-                text = "Search all your\nvideos",
-                style = MaterialTheme.typography.displayMedium,
-                color = PeekitColors.Ink,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            Text(
-                text = "Your images and ${FreeTierPolicy.FREE_VIDEO_LIMIT} latest videos stay free. Unlock every older video with one payment. No subscription.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = PeekitColors.MutedText,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            state.billing.statusMessage?.let { msg ->
-                Text(msg, style = MaterialTheme.typography.bodySmall, color = PeekitColors.DeepCobalt)
-            }
-            if (state.billing.isUnlocked) {
-                PeekitPrimaryButton(
-                    text = "Already unlocked",
-                    onClick = onBack,
-                    onDarkOrCobalt = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                val buttonLabel = state.billing.formattedPrice?.let { "Unlock for $it" }
-                    ?: "Unlock (loading price...)"
-                PeekitPrimaryButton(
-                    text = buttonLabel,
-                    onClick = { activity?.let { viewModel.launchUnlock(it) } },
-                    onDarkOrCobalt = true,
-                    enabled = !state.billing.purchasePending,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = "Not now",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = PeekitColors.Cobalt,
-                    modifier = Modifier
-                        .clickable(onClick = onBack)
-                        .padding(vertical = 12.dp),
-                )
-                Text(
-                    text = "Restore purchase",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PeekitColors.MutedText,
-                    modifier = Modifier
-                        .clickable { viewModel.restorePurchases() }
-                        .padding(bottom = 12.dp),
-                )
-            }
-        }
     }
 }
 

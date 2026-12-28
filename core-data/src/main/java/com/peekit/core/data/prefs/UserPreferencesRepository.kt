@@ -6,13 +6,16 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.peekit.core.data.model.SpeechModelOption
+import com.peekit.core.data.scope.ProcessingSpeed
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,7 +31,8 @@ data class UserSettings(
     val autoIndexingEnabled: Boolean = true,
     val preferredLanguage: String = "auto",
     val speechModel: SpeechModelOption = SpeechModelOption.BASE,
-    val isUnlockedOffline: Boolean = false,
+    /** False: only the latest photos and videos. True: everything in the chosen folders. */
+    val includeEverything: Boolean = false,
     val currentEngineVersion: Int = 1,
     val stalledWorkerNoticeDismissed: Boolean = false,
 )
@@ -44,7 +48,9 @@ class UserPreferencesRepository @Inject constructor(
         val AUTO_INDEXING = booleanPreferencesKey("auto_indexing_enabled")
         val PREFERRED_LANGUAGE = stringPreferencesKey("preferred_language")
         val SPEECH_MODEL = stringPreferencesKey("speech_model")
-        val UNLOCKED_OFFLINE = booleanPreferencesKey("unlocked_offline")
+        val INCLUDE_EVERYTHING = booleanPreferencesKey("include_everything")
+        val PHOTO_MS = floatPreferencesKey("speed_photo_ms")
+        val VIDEO_RATIO = floatPreferencesKey("speed_video_ratio")
         val ENGINE_VERSION = intPreferencesKey("engine_version")
         val STALLED_DISMISSED = booleanPreferencesKey("stalled_notice_dismissed")
     }
@@ -70,10 +76,24 @@ class UserPreferencesRepository @Inject constructor(
             autoIndexingEnabled = prefs[Keys.AUTO_INDEXING] ?: true,
             preferredLanguage = prefs[Keys.PREFERRED_LANGUAGE] ?: "auto",
             speechModel = model,
-            isUnlockedOffline = prefs[Keys.UNLOCKED_OFFLINE] ?: false,
+            includeEverything = prefs[Keys.INCLUDE_EVERYTHING] ?: false,
             currentEngineVersion = prefs[Keys.ENGINE_VERSION] ?: 1,
             stalledWorkerNoticeDismissed = prefs[Keys.STALLED_DISMISSED] ?: false,
         )
+    }.distinctUntilChanged()
+
+    /** Kept apart from [settingsFlow], so a new measurement does not redraw every screen. */
+    val speedFlow: Flow<ProcessingSpeed> = context.peekitDataStore.data.map { prefs ->
+        ProcessingSpeed(photoMs = prefs[Keys.PHOTO_MS], videoRatio = prefs[Keys.VIDEO_RATIO])
+    }.distinctUntilChanged()
+
+    /** Blends a new measurement into what is already known about this phone. */
+    suspend fun recordSpeed(photoMs: Float?, videoRatio: Float?) {
+        if (photoMs == null && videoRatio == null) return
+        context.peekitDataStore.edit { prefs ->
+            photoMs?.let { new -> prefs[Keys.PHOTO_MS] = prefs[Keys.PHOTO_MS]?.let { it * 0.6f + new * 0.4f } ?: new }
+            videoRatio?.let { new -> prefs[Keys.VIDEO_RATIO] = prefs[Keys.VIDEO_RATIO]?.let { it * 0.6f + new * 0.4f } ?: new }
+        }
     }
 
     suspend fun completeOnboarding(selectedFolders: Set<String>, chargeOnlyVideos: Boolean) {
@@ -104,7 +124,7 @@ class UserPreferencesRepository @Inject constructor(
         context.peekitDataStore.edit { it[Keys.SPEECH_MODEL] = model.name }
     }
 
-    suspend fun setUnlockedOffline(unlocked: Boolean) {
-        context.peekitDataStore.edit { it[Keys.UNLOCKED_OFFLINE] = unlocked }
+    suspend fun setIncludeEverything(everything: Boolean) {
+        context.peekitDataStore.edit { it[Keys.INCLUDE_EVERYTHING] = everything }
     }
 }

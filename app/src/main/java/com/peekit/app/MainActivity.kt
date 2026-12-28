@@ -1,6 +1,7 @@
 package com.peekit.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,21 +12,32 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -44,14 +56,16 @@ import com.peekit.feature.onboarding.MediaAccessLevel
 import com.peekit.feature.onboarding.WelcomeScreen
 import com.peekit.feature.onboarding.currentMediaAccessLevel
 import com.peekit.feature.player.PlayerScreen
-import com.peekit.feature.processing.ProcessingScreen
 import com.peekit.feature.processing.ProcessingScheduler
+import com.peekit.feature.processing.ProcessingScreen
 import com.peekit.feature.processing.SpeedCheckScreen
 import com.peekit.feature.search.SearchScreen
 import com.peekit.feature.settings.SettingsScreen
-import com.peekit.feature.settings.UnlockScreen
+import com.peekit.feature.year.YearLook
+import com.peekit.feature.year.YearScreen
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -81,7 +95,7 @@ private object Routes {
     const val SEARCH = "search"
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
-    const val UNLOCK = "unlock"
+    const val YEAR = "year"
     const val SPEED_CHECK = "speed_check"
     const val PLAYER = "player/{mediaId}?startMs={startMs}&query={query}"
 
@@ -89,6 +103,7 @@ private object Routes {
         "player/$mediaId?startMs=$startMs&query=${Uri.encode(query)}"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PeekitRoot(
     preferencesRepository: UserPreferencesRepository,
@@ -98,7 +113,8 @@ private fun PeekitRoot(
     val context = LocalContext.current
     val navController = rememberNavController()
     val settings by preferencesRepository.settingsFlow.collectAsStateWithLifecycle(initialValue = null)
-    val pendingCount by indexJobDao.observePendingCount().collectAsStateWithLifecycle(initialValue = 0)
+    val pendingFlow = remember(indexJobDao) { indexJobDao.observePendingCount().distinctUntilChanged() }
+    val pendingCount by pendingFlow.collectAsStateWithLifecycle(initialValue = 0)
     var isPartialAccess by remember {
         mutableStateOf(currentMediaAccessLevel(context) == MediaAccessLevel.PARTIAL)
     }
@@ -107,7 +123,7 @@ private fun PeekitRoot(
         contract = ActivityResultContracts.RequestPermission(),
     ) { _ ->
         // Processing continues even if notification permission is refused.
-        processingScheduler.enqueueDiscoveryAndProcessing(overrideCharging = true, chargeOnlyVideos = false)
+        processingScheduler.processNow()
     }
 
     val startProcessNow: () -> Unit = {
@@ -119,29 +135,57 @@ private fun PeekitRoot(
             if (!granted) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                processingScheduler.enqueueDiscoveryAndProcessing(overrideCharging = true, chargeOnlyVideos = false)
+                processingScheduler.processNow()
             }
         } else {
-            processingScheduler.enqueueDiscoveryAndProcessing(overrideCharging = true, chargeOnlyVideos = false)
+            processingScheduler.processNow()
         }
     }
 
     val loadedSettings = settings ?: return Box(modifier = Modifier.fillMaxSize())
-    val startDestination = if (
-        loadedSettings.onboardingComplete && currentMediaAccessLevel(context) != MediaAccessLevel.NONE
-    ) {
-        Routes.SEARCH
-    } else {
-        Routes.WELCOME
+    // Decided once. Working it out again when a setting changed rebuilt the whole screen stack.
+    val startDestination = rememberSaveable {
+        if (loadedSettings.onboardingComplete && currentMediaAccessLevel(context) != MediaAccessLevel.NONE) {
+            Routes.SEARCH
+        } else {
+            Routes.WELCOME
+        }
     }
 
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: startDestination
-    val showBottomBar = currentRoute in setOf(Routes.SEARCH, Routes.LIBRARY, Routes.SETTINGS)
+    // While typing, the bar would sit on top of the keyboard and take the room results need.
+    val showBottomBar = currentRoute in setOf(Routes.SEARCH, Routes.LIBRARY, Routes.SETTINGS) && !WindowInsets.isImeVisible
+
+    // A second tap while a screen is closing must not close the one behind it too.
+    val goBack: () -> Unit = {
+        if (navController.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) {
+            navController.popBackStack()
+        }
+    }
+    val open: (String) -> Unit = { route -> navController.navigate(route) { launchSingleTop = true } }
+
+    // The strips behind the clock and the navigation buttons follow the screen that is open.
+    var yearLook by remember { mutableStateOf(YearLook()) }
+    val edge = when (currentRoute) {
+        Routes.YEAR -> yearLook
+        Routes.PLAYER -> YearLook(PeekitColors.Player, darkIcons = false)
+        Routes.WELCOME -> YearLook(PeekitColors.Cobalt, darkIcons = false)
+        else -> YearLook(PeekitColors.Ground, darkIcons = true)
+    }
+    val view = LocalView.current
+    LaunchedEffect(edge.darkIcons) {
+        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = edge.darkIcons
+            isAppearanceLightNavigationBars = edge.darkIcons
+        }
+    }
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .background(edge.background)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         containerColor = PeekitColors.Ground,
         bottomBar = {
@@ -170,6 +214,8 @@ private fun PeekitRoot(
         NavHost(
             navController = navController,
             startDestination = startDestination,
+            enterTransition = { fadeIn(tween(140)) },
+            exitTransition = { fadeOut(tween(100)) },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -178,7 +224,7 @@ private fun PeekitRoot(
                 WelcomeScreen(
                     onContinue = { level ->
                         isPartialAccess = level == MediaAccessLevel.PARTIAL
-                        navController.navigate(Routes.FOLDERS)
+                        open(Routes.FOLDERS)
                     },
                 )
             }
@@ -187,17 +233,10 @@ private fun PeekitRoot(
                 ChooseFoldersScreen(
                     isPartialAccess = isPartialAccess,
                     onFinished = { processNow ->
-                        processingScheduler.enqueueImageOnlyQuickPass()
-                        if (processNow) {
-                            startProcessNow()
-                        } else {
-                            processingScheduler.enqueueDiscoveryAndProcessing(
-                                overrideCharging = false,
-                                chargeOnlyVideos = true,
-                            )
-                        }
+                        if (processNow) startProcessNow() else processingScheduler.processInBackground()
                         navController.navigate(Routes.SEARCH) {
-                            popUpTo(0) { inclusive = true }
+                            popUpTo(navController.graph.id) { inclusive = true }
+                            launchSingleTop = true
                         }
                     },
                 )
@@ -206,7 +245,7 @@ private fun PeekitRoot(
             composable(Routes.SEARCH) {
                 SearchScreen(
                     onOpenPlayer = { mediaId, startMs, query ->
-                        navController.navigate(Routes.player(mediaId, startMs, query))
+                        open(Routes.player(mediaId, startMs, query))
                     },
                     onOpenProcessing = {
                         navController.navigate(Routes.LIBRARY) {
@@ -214,7 +253,7 @@ private fun PeekitRoot(
                         }
                     },
                     onProcessNow = startProcessNow,
-                    onOpenUnlock = { navController.navigate(Routes.UNLOCK) },
+                    onOpenYear = { open(Routes.YEAR) },
                     onOpenLink = { url ->
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -225,7 +264,7 @@ private fun PeekitRoot(
 
             composable(Routes.LIBRARY) {
                 ProcessingScreen(
-                    onOpenUnlock = { navController.navigate(Routes.UNLOCK) },
+                    onOpenYear = { open(Routes.YEAR) },
                     onOpenSpeedCheck = if (BuildConfig.DEBUG) {
                         { navController.navigate(Routes.SPEED_CHECK) }
                     } else {
@@ -236,19 +275,18 @@ private fun PeekitRoot(
 
             composable(Routes.SETTINGS) {
                 SettingsScreen(
-                    onOpenFolders = { navController.navigate(Routes.FOLDERS) },
-                    onOpenUnlock = { navController.navigate(Routes.UNLOCK) },
-                    onReplayWelcome = { navController.navigate(Routes.WELCOME) },
+                    onOpenFolders = { open(Routes.FOLDERS) },
+                    onReplayWelcome = { open(Routes.WELCOME) },
                 )
             }
 
-            composable(Routes.UNLOCK) {
-                UnlockScreen(onBack = { navController.popBackStack() })
+            composable(Routes.YEAR) {
+                YearScreen(onClose = goBack, onLook = { yearLook = it })
             }
 
             if (BuildConfig.DEBUG) {
                 composable(Routes.SPEED_CHECK) {
-                    SpeedCheckScreen(onBack = { navController.popBackStack() })
+                    SpeedCheckScreen(onBack = goBack)
                 }
             }
 
@@ -273,7 +311,7 @@ private fun PeekitRoot(
                     mediaId = mediaId,
                     startMs = startMs,
                     query = query,
-                    onBack = { navController.popBackStack() },
+                    onBack = goBack,
                 )
             }
         }

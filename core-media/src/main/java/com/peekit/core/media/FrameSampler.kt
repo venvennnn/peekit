@@ -62,6 +62,19 @@ class FrameSampler @Inject constructor(
         }.getOrNull()
     }
 
+    /** Length of a video in milliseconds, or 0 if it cannot be read. */
+    suspend fun videoDurationMs(uri: Uri): Long = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
     suspend fun sampleFrameAtMs(
         uri: Uri,
         timestampMs: Long,

@@ -18,7 +18,6 @@ object PeekitSprings {
     fun <T> leap(stiffness: Float): SpringSpec<T> = spring(dampingRatio = 1.00f, stiffness = stiffness.coerceIn(110f, 305f))
     fun <T> transcriptFollow(): SpringSpec<T> = spring(dampingRatio = 1.00f, stiffness = 158f)
     fun <T> selectorPill(): SpringSpec<T> = spring(dampingRatio = 1.00f, stiffness = 584f)
-    fun <T> unlockSheet(): SpringSpec<T> = spring(dampingRatio = 0.86f, stiffness = 305f)
     fun <T> peekPop(): SpringSpec<T> = spring(dampingRatio = 0.42f, stiffness = 224f)
     fun <T> eyes(): SpringSpec<T> = spring(dampingRatio = 1.00f, stiffness = 400f)
 

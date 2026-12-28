@@ -93,6 +93,7 @@ class WhisperModelManager @Inject constructor(
 
     fun modelFile(option: SpeechModelOption): File = File(modelsDir, option.fileName)
 
+    @Synchronized
     fun ensureModelAvailable(option: SpeechModelOption): File {
         val target = modelFile(option)
         if (target.exists() && target.length() > 1_000_000L) {

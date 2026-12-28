@@ -37,7 +37,6 @@ dependencies {
     api(project(":core-ui"))
     api(project(":core-data"))
     api(project(":engine-speech"))
-    api(libs.play.billing.ktx)
 
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

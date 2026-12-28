@@ -1,7 +1,5 @@
 package com.peekit.core.data.search
 
-import com.peekit.core.data.billing.FreeTierPolicy
-import com.peekit.core.data.db.IndexJobDao
 import com.peekit.core.data.db.MediaDao
 import com.peekit.core.data.db.MediaItemEntity
 import com.peekit.core.data.db.SavedLinkDao
@@ -30,7 +28,6 @@ import javax.inject.Singleton
 @Singleton
 class PeekitSearchEngine @Inject constructor(
     private val mediaDao: MediaDao,
-    private val indexJobDao: IndexJobDao,
     private val speechSegmentDao: SpeechSegmentDao,
     private val screenTextDao: ScreenTextDao,
     private val savedLinkDao: SavedLinkDao,
@@ -38,14 +35,12 @@ class PeekitSearchEngine @Inject constructor(
     suspend fun search(
         rawQuery: String,
         filter: SearchFilter = SearchFilter.ALL,
-        isUnlocked: Boolean,
     ): SearchResponse = withContext(Dispatchers.IO) {
         val startNanos = System.nanoTime()
         val parsed = TextNormalizer.parseQuery(rawQuery)
         if (parsed.isEmpty) {
             return@withContext SearchResponse(
                 results = emptyList(),
-                lockedMatchCount = 0,
                 usedTypoFallback = false,
                 queryDurationMs = 0L,
             )
@@ -53,11 +48,8 @@ class PeekitSearchEngine @Inject constructor(
 
         val allMedia = mediaDao.getAllAvailable()
         val mediaById = allMedia.associateBy { it.id }
-        val jobStatuses = indexJobDao.getAll().associate { it.mediaId to it.status }
-        val window = FreeTierPolicy.evaluateWindow(allMedia, jobStatuses, isUnlocked)
 
         val momentsByMedia = mutableMapOf<Long, MutableList<SearchHitMoment>>()
-        val lockedMatchingVideoIds = mutableSetOf<Long>()
         val linkResults = mutableListOf<GroupedSearchResult>()
 
         val latinQuery = TextNormalizer.toLatinTransliteration(rawQuery)
@@ -70,10 +62,6 @@ class PeekitSearchEngine @Inject constructor(
             for (seg in hits) {
                 val media = mediaById[seg.mediaId] ?: continue
                 if (!media.available) continue
-                if (seg.mediaId in window.lockedVideoIds) {
-                    lockedMatchingVideoIds.add(seg.mediaId)
-                    continue
-                }
                 momentsByMedia.getOrPut(seg.mediaId) { mutableListOf() }.add(
                     SearchHitMoment(
                         timestampMs = seg.startMs,
@@ -100,10 +88,6 @@ class PeekitSearchEngine @Inject constructor(
                 if (filter == SearchFilter.VIDEOS && media.type != MediaType.VIDEO) continue
                 if (filter == SearchFilter.IMAGES && media.type != MediaType.IMAGE) continue
                 if (filter == SearchFilter.ON_SCREEN && media.type != MediaType.VIDEO) continue
-                if (ocr.mediaId in window.lockedVideoIds) {
-                    lockedMatchingVideoIds.add(ocr.mediaId)
-                    continue
-                }
                 val kind = if (media.type == MediaType.IMAGE) MatchKind.IMAGE else MatchKind.ON_SCREEN
                 momentsByMedia.getOrPut(ocr.mediaId) { mutableListOf() }.add(
                     SearchHitMoment(
@@ -126,10 +110,6 @@ class PeekitSearchEngine @Inject constructor(
                 if (filter == SearchFilter.SPOKEN || filter == SearchFilter.ON_SCREEN) continue
                 val matched = needles.isNotEmpty() && needles.all { needle -> media.nameNormalized.contains(needle) }
                 if (!matched) continue
-                if (media.id in window.lockedVideoIds) {
-                    lockedMatchingVideoIds.add(media.id)
-                    continue
-                }
                 momentsByMedia.getOrPut(media.id) { mutableListOf() }.add(
                     SearchHitMoment(
                         timestampMs = 0L,
@@ -186,10 +166,6 @@ class PeekitSearchEngine @Inject constructor(
                         val media = mediaById[seg.mediaId] ?: continue
                         if (!media.available) continue
                         if (hasFuzzyTokenMatch(seg.latinText.ifBlank { seg.text }, queryTerm, maxEdits)) {
-                            if (seg.mediaId in window.lockedVideoIds) {
-                                lockedMatchingVideoIds.add(seg.mediaId)
-                                continue
-                            }
                             usedTypoFallback = true
                             momentsByMedia.getOrPut(seg.mediaId) { mutableListOf() }.add(
                                 SearchHitMoment(
@@ -211,10 +187,6 @@ class PeekitSearchEngine @Inject constructor(
                         if (filter == SearchFilter.IMAGES && media.type != MediaType.IMAGE) continue
                         if (filter == SearchFilter.VIDEOS && media.type != MediaType.VIDEO) continue
                         if (hasFuzzyTokenMatch(ocr.latinText.ifBlank { ocr.text }, queryTerm, maxEdits)) {
-                            if (ocr.mediaId in window.lockedVideoIds) {
-                                lockedMatchingVideoIds.add(ocr.mediaId)
-                                continue
-                            }
                             usedTypoFallback = true
                             val kind = if (media.type == MediaType.IMAGE) MatchKind.IMAGE else MatchKind.ON_SCREEN
                             momentsByMedia.getOrPut(ocr.mediaId) { mutableListOf() }.add(
@@ -246,7 +218,6 @@ class PeekitSearchEngine @Inject constructor(
         val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
         SearchResponse(
             results = combinedResults,
-            lockedMatchCount = lockedMatchingVideoIds.size,
             usedTypoFallback = usedTypoFallback,
             queryDurationMs = elapsedMs,
         )
