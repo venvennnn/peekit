@@ -311,7 +311,7 @@ class ShareActivity : ComponentActivity() {
                     mediaId = mediaId,
                     stage = if (isVideo) IndexStage.SPEECH else IndexStage.OCR,
                     status = IndexStatus.WAITING,
-                    engineVersion = 1,
+                    engineVersion = com.peekit.core.data.prefs.ENGINE_VERSION,
                     updatedAtMs = System.currentTimeMillis(),
                 )
             )

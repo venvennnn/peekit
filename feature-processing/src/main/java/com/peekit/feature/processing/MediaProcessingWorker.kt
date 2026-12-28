@@ -132,6 +132,7 @@ class MediaProcessingWorker @AssistedInject constructor(
 
     private suspend fun processQueue(settings: UserSettings, userStarted: Boolean): Result {
         indexJobDao.pauseInterrupted()
+        indexJobDao.retryAfterUpdate(settings.currentEngineVersion)
 
         // 1. Discover any new/changed/deleted files
         try {
@@ -246,14 +247,14 @@ class MediaProcessingWorker @AssistedInject constructor(
                     }
                     throw e
                 } catch (t: Throwable) {
-                    PrivacyLogger.e("Processing failed", "JOB_EXCEPTION")
+                    PrivacyLogger.e("Processing failed", t.javaClass.simpleName)
                     indexJobDao.updateProgress(
                         mediaId = media.id,
                         status = IndexStatus.FAILED,
                         stage = activeStage,
                         positionMs = activePositionMs,
                         errorCode = "PROCESSING_ERROR",
-                        errorMessage = t.message?.take(140) ?: "Could not process this file.",
+                        errorMessage = "Peekit could not read this file.",
                     )
                     false
                 }

@@ -6,6 +6,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -30,7 +31,9 @@ class MlKitTextEngine @Inject constructor() : TextEngine {
         val input = InputImage.fromBitmap(bitmap, 0)
         val blocks = mutableListOf<TextBlock>()
 
-        val latinResult = runCatching { latinRecognizer.process(input).await() }.getOrNull()
+        val latin = runCatching { latinRecognizer.process(input).await() }
+        coroutineContext.ensureActive()
+        val latinResult = latin.getOrNull()
         latinResult?.textBlocks?.forEach { block ->
             val cleaned = block.text.trim()
             if (cleaned.isNotEmpty()) {
@@ -38,7 +41,11 @@ class MlKitTextEngine @Inject constructor() : TextEngine {
             }
         }
 
-        val devResult = runCatching { devanagariRecognizer.process(input).await() }.getOrNull()
+        val devanagari = runCatching { devanagariRecognizer.process(input).await() }
+        coroutineContext.ensureActive()
+        // One script can fail alone. When both fail, the file must not be marked as read.
+        if (devanagari.isFailure) latin.getOrThrow()
+        val devResult = devanagari.getOrNull()
         devResult?.textBlocks?.forEach { block ->
             val cleaned = block.text.trim()
             val hasDevanagari = cleaned.any { it.code in 0x0900..0x097F }

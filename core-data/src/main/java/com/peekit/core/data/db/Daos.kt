@@ -163,6 +163,13 @@ interface IndexJobDao {
     @Query("UPDATE index_jobs SET status = 'WAITING', error_code = NULL, error_message = NULL, updated_at_ms = :nowMs WHERE status = 'FAILED'")
     suspend fun retryAllFailed(nowMs: Long = System.currentTimeMillis())
 
+    @Query("SELECT COUNT(*) FROM index_jobs WHERE engine_version < :engineVersion")
+    suspend fun countFromOlderVersions(engineVersion: Int): Int
+
+    /** Files that an older version could not read get another try after an update, also shared ones. */
+    @Query("UPDATE index_jobs SET status = 'WAITING', error_code = NULL, error_message = NULL, engine_version = :engineVersion WHERE status = 'FAILED' AND engine_version < :engineVersion")
+    suspend fun retryAfterUpdate(engineVersion: Int)
+
     @Query("SELECT * FROM index_jobs")
     suspend fun getAll(): List<IndexJobEntity>
 
