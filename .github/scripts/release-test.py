@@ -73,6 +73,8 @@ def swipe(up=True, n=1):
     for _ in range(n): sh(f'input swipe {W//2} {int(H*(.7 if up else .3))} {W//2} {int(H*(.3 if up else .7))} 350'); time.sleep(.8)
 def finish(code):
     crash = crashes()
+    # The tool that reads the screen can crash as well. Only Peekit's own crashes count.
+    crash = '\n--\n'.join(c for c in crash.split('\n--\n') if PKG in c)
     print('=== Crashes', crash[:5000] or 'none', flush=True)
     print(sh('logcat -d -s Peekit:E AndroidRuntime:E', t=90)[-3000:])
     if os.environ.get('SEND') or code:
