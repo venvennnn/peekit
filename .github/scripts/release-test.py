@@ -15,6 +15,7 @@ def adb(*a, t=60, raw=False):
 def sh(c, **k): return adb('shell', c, **k)
 def say(*a): print(f'[{time.time()-T0:5.0f}s]', *a, flush=True)
 def shot(name):
+    if os.environ.get('SEND') and not name.startswith('13-year-1'): tidy()
     d = adb('exec-out', 'screencap', '-p', raw=True); open(f'shots/{name}.png', 'wb').write(d); say('picture', name)
 def nodes():
     """Every text on the screen with its middle. Reads the picture if the screen never rests."""
@@ -58,6 +59,7 @@ def db(q): return sh(f"sqlite3 /data/data/{PKG}/databases/peekit_index.db \"{q}\
 def status(): return dict(l.split('|') for l in db('select status,count(*) from index_jobs group by status').split('\n') if '|' in l)
 def tab(name):
     f = [n for n in nodes() if n[0].startswith(name)]
+    if not f: sh('input keyevent BACK'); time.sleep(2); f = [n for n in nodes() if n[0].startswith(name)]
     n = max(f, key=lambda n: n[2]) if f else fail('No tab ' + name); sh(f'input tap {n[1]} {n[2]}'); time.sleep(1)
 W, H = 1080, 2400
 def swipe(up=True, n=1):
@@ -135,6 +137,7 @@ while time.time() < end:
     if not find('Pause') and find('Process now'): tap('Process now')
     swipe(True); swipe(False); time.sleep(8)
 s = status(); say('finished', s, 'texts', db('select count(*) from screen_texts'), 'speech', db('select count(*) from speech_segments'))
+say('sound', db("select name,length(waveform_levels) from media_items where name like '% %.mp4'"))
 say('heard', db('select text from speech_segments'))
 if set(s) != {'DONE'}: fail(f'Not every file was read: {s} ' + db('select error_message,count(*) from index_jobs group by error_message'))
 tidy(); tab('Library'); swipe(False, 4); shot('05-library')
@@ -144,7 +147,9 @@ tab('Search'); time.sleep(1); swipe(False, 2); shot('07-search-home')
 def search(word):
     e = [n for n in nodes() if n[3] == 'android.widget.EditText'] or find('What did you') or [('', W//2, H//3, '')]
     sh(f'input tap {e[0][1]} {e[0][2]}'); time.sleep(1); sh('input keyevent MOVE_END ' + 'DEL '*20); sh('input text ' + word); time.sleep(4)
-    sh('input keyevent ESCAPE'); time.sleep(1) # Closes the keyboard, and does nothing without one.
+    # The tabs hide behind an open keyboard. Back closes it, but without a keyboard it would leave the app.
+    if re.search(r'type=ime .*visible=true|mImeShowing=true|mInputMethodVisible=true', sh('dumpsys window | grep -iE "type=ime|mImeShowing|mInputMethodVisible"')) and not find('Library'):
+        sh('input keyevent BACK'); time.sleep(1.5)
 search('deposit'); wait('match'); shot('08-results'); say('RESULTS', [n[0] for n in nodes() if n[0]][:40])
 swipe(True); shot('09-results-2'); swipe(False, 2)
 f = find('Flat visit call')

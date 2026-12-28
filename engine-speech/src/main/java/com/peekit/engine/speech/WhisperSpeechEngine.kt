@@ -2,6 +2,7 @@ package com.peekit.engine.speech
 
 import com.peekit.core.data.model.SpeechModelOption
 import com.peekit.core.data.prefs.UserPreferencesRepository
+import com.peekit.core.data.util.PrivacyLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -127,7 +128,10 @@ class WhisperSpeechEngine @Inject constructor(
 
             for (seg in rawSegments) {
                 coroutineContext.ensureActive()
-                if (HallucinationFilter.isLikelyHallucination(seg)) continue
+                if (HallucinationFilter.isLikelyHallucination(seg)) {
+                    PrivacyLogger.e("Speech left out", "UNSURE_${(seg.noSpeechProb * 100).toInt()}")
+                    continue
+                }
                 val dedupedText = ChunkOverlapDeduplicator.deduplicate(lastEmittedText, seg.text)
                 if (dedupedText.isBlank()) continue
                 lastEmittedText = dedupedText
