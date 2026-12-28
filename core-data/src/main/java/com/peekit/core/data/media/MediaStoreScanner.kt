@@ -215,6 +215,7 @@ class MediaStoreScanner @Inject constructor(
             add(MediaStore.MediaColumns.SIZE)
             add(MediaStore.MediaColumns.DATE_ADDED)
             add(MediaStore.MediaColumns.DATE_MODIFIED)
+            add(MediaStore.MediaColumns.DATE_TAKEN)
             if (isVideo) add(MediaStore.MediaColumns.DURATION)
         }.toTypedArray()
 
@@ -232,6 +233,7 @@ class MediaStoreScanner @Inject constructor(
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val addedCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
                 val modCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+                val takenCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
                 val durCol = if (isVideo) cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION) else -1
                 val files = ArrayList<PhoneFile>(cursor.count)
                 while (cursor.moveToNext()) {
@@ -247,10 +249,15 @@ class MediaStoreScanner @Inject constructor(
                             sizeBytes = cursor.getLong(sizeCol),
                             dateAdded = cursor.getLong(addedCol),
                             dateModified = cursor.getLong(modCol),
+                            newness = LibraryScope.newness(
+                                takenMs = cursor.getLong(takenCol),
+                                addedSec = cursor.getLong(addedCol),
+                                modifiedSec = cursor.getLong(modCol),
+                            ),
                         )
                     )
                 }
-                files
+                files.sortedByDescending { it.newness } // Keeps the order above when two are equal.
             }
         } catch (e: RuntimeException) {
             PrivacyLogger.e("Could not read the media list", "MEDIA_QUERY")
@@ -268,6 +275,7 @@ class MediaStoreScanner @Inject constructor(
         val sizeBytes: Long,
         val dateAdded: Long,
         val dateModified: Long,
+        val newness: Long,
     )
 
     private companion object {

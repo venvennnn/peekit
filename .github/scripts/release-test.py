@@ -26,6 +26,9 @@ def nodes():
             for n in ET.fromstring(x[i:].strip()).iter('node'):
                 b = list(map(int, re.findall(r'-?\d+', n.get('bounds'))))
                 out.append((n.get('text') or n.get('content-desc') or '', (b[0]+b[2])//2, (b[1]+b[3])//2, n.get('class')))
+            if any("isn't responding" in n[0] and 'Peekit' not in n[0] for n in out): # The test phone itself, not the app.
+                for n in out:
+                    if n[0] == 'Wait': sh(f'input tap {n[1]} {n[2]}'); time.sleep(4); start(); return []
             return out
         except ET.ParseError: pass
     open('/tmp/s.png', 'wb').write(adb('exec-out', 'screencap', '-p', raw=True))

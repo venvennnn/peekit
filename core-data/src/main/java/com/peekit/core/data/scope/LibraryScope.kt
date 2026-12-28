@@ -15,6 +15,16 @@ object LibraryScope {
     fun limitFor(type: MediaType): Int =
         if (type == MediaType.IMAGE) LATEST_PHOTOS else LATEST_VIDEOS
 
+    /**
+     * When a file was made, in seconds. On a new phone every old photo was *added* on the same day,
+     * so the day it was taken comes first. A camera with a wrong clock can say a day in the future.
+     */
+    fun newness(takenMs: Long, addedSec: Long, modifiedSec: Long): Long {
+        val takenSec = takenMs / 1000L
+        if (takenSec in 1..addedSec) return takenSec
+        return if (modifiedSec in 1..addedSec) modifiedSec else addedSec
+    }
+
     /** [newestFirst] must already be sorted, newest first. */
     fun <T> pick(newestFirst: List<T>, type: MediaType, everything: Boolean): List<T> =
         if (everything) newestFirst else newestFirst.take(limitFor(type))
