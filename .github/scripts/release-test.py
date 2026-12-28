@@ -61,9 +61,14 @@ def alive():
 def db(q): return sh(f"sqlite3 /data/data/{PKG}/databases/peekit_index.db \"{q}\"").strip()
 def status(): return dict(l.split('|') for l in db('select status,count(*) from index_jobs group by status').split('\n') if '|' in l)
 def tab(name):
-    f = [n for n in nodes() if n[0].startswith(name)]
-    if not f: sh('input keyevent BACK'); time.sleep(2); f = [n for n in nodes() if n[0].startswith(name)]
-    n = max(f, key=lambda n: n[2]) if f else fail('No tab ' + name); sh(f'input tap {n[1]} {n[2]}'); time.sleep(1)
+    """The tabs hide behind an open keyboard. Back closes it, but without a keyboard Back would leave the app."""
+    for _ in range(3):
+        low = [n for n in nodes() if n[2] > H * .85 and 'Settings' in n[0]]
+        if low: break
+        if 'type=ime' in sh('dumpsys window InputMethod | grep -E "type=ime.*visible=true"') or 'isVisible=true' in sh('dumpsys window InputMethod | grep isVisible'):
+            sh('input keyevent BACK'); time.sleep(2)
+        else: time.sleep(2)
+    sh(f"input tap {int(W * {'Search': .2, 'Library': .5, 'Settings': .8}[name])} {low[0][2] if low else H - 150}"); time.sleep(1.5); alive()
 W, H = 1080, 2400
 def swipe(up=True, n=1):
     for _ in range(n): sh(f'input swipe {W//2} {int(H*(.7 if up else .3))} {W//2} {int(H*(.3 if up else .7))} 350'); time.sleep(.8)
@@ -153,9 +158,7 @@ tab('Search'); time.sleep(1); swipe(False, 2); shot('07-search-home')
 def search(word):
     e = [n for n in nodes() if n[3] == 'android.widget.EditText'] or find('What did you') or [('', W//2, H//3, '')]
     sh(f'input tap {e[0][1]} {e[0][2]}'); time.sleep(1); sh('input keyevent MOVE_END ' + 'DEL '*20); sh('input text ' + word); time.sleep(4)
-    # The tabs hide behind an open keyboard. Back closes it, but without a keyboard it would leave the app.
-    if re.search(r'type=ime .*visible=true|mImeShowing=true|mInputMethodVisible=true', sh('dumpsys window | grep -iE "type=ime|mImeShowing|mInputMethodVisible"')) and not find('Library'):
-        sh('input keyevent BACK'); time.sleep(1.5)
+    # The keyboard may stay open. tab() closes it when it needs the tabs.
 search('deposit'); wait('match'); shot('08-results'); say('RESULTS', [n[0] for n in nodes() if n[0]][:40])
 swipe(True); shot('09-results-2'); swipe(False, 2)
 f = find('Flat visit call')

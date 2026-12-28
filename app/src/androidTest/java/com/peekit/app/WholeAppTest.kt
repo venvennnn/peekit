@@ -191,7 +191,8 @@ class WholeAppTest {
         seePictures()
         val story = js("(()=>{const t=__t();return JSON.stringify({at:t.at,n:t.S.n,deck:t.deck.join(' '),tiles:t.n,shots:t.S.shots&&t.S.shots.length,videos:t.S.vids&&t.S.vids.length,colour:t.S.color,title:document.querySelector('#tx h1').textContent})})()")
         say("year story: $story")
-        assertTrue(story, story.contains("You kept 326"))
+        assertTrue(story, story.contains("\\\"n\\\":326"))
+        assertTrue("The year must move on by itself: $story", !story.contains("\\\"at\\\":0"))
         assertTrue(story, story.contains("colour"))
         js("document.querySelector('#pause').click()")
         repeat(9) {
