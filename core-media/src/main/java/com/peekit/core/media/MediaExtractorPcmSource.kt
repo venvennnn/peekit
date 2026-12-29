@@ -6,7 +6,9 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import com.peekit.engine.speech.PcmSource
+import com.peekit.core.data.util.PrivacyLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import kotlin.math.min
@@ -38,8 +40,20 @@ class MediaExtractorPcmSource(
     var hasAudioTrack: Boolean = false
         private set
 
-    fun open(): Boolean {
+    /** False when the video has no sound. A busy phone can refuse a decoder for a moment, so that is tried again. */
+    suspend fun open(): Boolean {
+        repeat(3) { attempt ->
+            if (attempt > 0) delay(400L * attempt)
+            openOnce()?.let { return it }
+        }
+        PrivacyLogger.e("Could not open the sound of a video", "AUDIO_UNREADABLE")
+        return false
+    }
+
+    /** Null when something went wrong. */
+    private fun openOnce(): Boolean? {
         val ext = MediaExtractor()
+        var dec: MediaCodec? = null
         return try {
             ext.setDataSource(context, uri, null)
             val audioTrackIndex = (0 until ext.trackCount).firstOrNull { idx ->
@@ -54,11 +68,11 @@ class MediaExtractorPcmSource(
 
             ext.selectTrack(audioTrackIndex)
             val format = ext.getTrackFormat(audioTrackIndex)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return false
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
             inputSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
 
-            val dec = MediaCodec.createDecoderByType(mime)
+            dec = MediaCodec.createDecoderByType(mime)
             dec.configure(format, null, null, 0)
             dec.start()
 
@@ -67,9 +81,10 @@ class MediaExtractorPcmSource(
             hasAudioTrack = true
             true
         } catch (_: Throwable) {
+            runCatching { dec?.release() }
             runCatching { ext.release() }
             hasAudioTrack = false
-            false
+            null
         }
     }
 

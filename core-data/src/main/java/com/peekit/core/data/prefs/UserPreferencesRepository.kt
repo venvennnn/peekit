@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -24,6 +23,12 @@ private val Context.peekitDataStore: DataStore<Preferences> by preferencesDataSt
     name = "peekit_settings"
 )
 
+/**
+ * Raise this when files must be read again after an update.
+ * 2: version 1.0.0 could not read any picture.
+ */
+const val ENGINE_VERSION = 2
+
 data class UserSettings(
     val onboardingComplete: Boolean = false,
     val selectedFolders: Set<String> = emptySet(),
@@ -33,7 +38,7 @@ data class UserSettings(
     val speechModel: SpeechModelOption = SpeechModelOption.BASE,
     /** False: only the latest photos and videos. True: everything in the chosen folders. */
     val includeEverything: Boolean = false,
-    val currentEngineVersion: Int = 1,
+    val currentEngineVersion: Int = ENGINE_VERSION,
     val stalledWorkerNoticeDismissed: Boolean = false,
 )
 
@@ -51,7 +56,6 @@ class UserPreferencesRepository @Inject constructor(
         val INCLUDE_EVERYTHING = booleanPreferencesKey("include_everything")
         val PHOTO_MS = floatPreferencesKey("speed_photo_ms")
         val VIDEO_RATIO = floatPreferencesKey("speed_video_ratio")
-        val ENGINE_VERSION = intPreferencesKey("engine_version")
         val STALLED_DISMISSED = booleanPreferencesKey("stalled_notice_dismissed")
     }
 
@@ -77,7 +81,6 @@ class UserPreferencesRepository @Inject constructor(
             preferredLanguage = prefs[Keys.PREFERRED_LANGUAGE] ?: "auto",
             speechModel = model,
             includeEverything = prefs[Keys.INCLUDE_EVERYTHING] ?: false,
-            currentEngineVersion = prefs[Keys.ENGINE_VERSION] ?: 1,
             stalledWorkerNoticeDismissed = prefs[Keys.STALLED_DISMISSED] ?: false,
         )
     }.distinctUntilChanged()

@@ -66,4 +66,14 @@ class LibraryScopeTest {
         assertThat(TimeEstimate(30 * 60 * minute, 80 * 60 * minute, true).label()).isEqualTo("1 to 4 days")
         assertThat(TimeEstimate(0, 100 * minute, true).label()).isEqualTo("1 to 2 hours")
     }
+
+    @Test
+    fun `newest means taken last, not copied last`() {
+        val copiedToday = 1_800_000_000L
+        assertThat(LibraryScope.newness(1_600_000_000_000L, copiedToday, copiedToday)).isEqualTo(1_600_000_000L)
+        // No date taken: when the file was made.
+        assertThat(LibraryScope.newness(0L, copiedToday, 1_700_000_000L)).isEqualTo(1_700_000_000L)
+        // A camera clock in the future is not believed.
+        assertThat(LibraryScope.newness(1_900_000_000_000L, copiedToday, 1_950_000_000L)).isEqualTo(copiedToday)
+    }
 }

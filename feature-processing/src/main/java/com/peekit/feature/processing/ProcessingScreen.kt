@@ -212,7 +212,7 @@ fun ProcessingScreen(
             items(state.failedJobs.take(10), key = { "failed-${it.mediaId}" }) { job ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(job.name, style = MaterialTheme.typography.titleMedium, color = PeekitColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(job.errorMessage ?: "Could not process this file.", style = MaterialTheme.typography.bodyMedium, color = PeekitColors.ErrorRed)
+                    Text(job.friendlyError(), style = MaterialTheme.typography.bodyMedium, color = PeekitColors.ErrorRed)
                     PeekitSecondaryButton(text = "Try again", onClick = { viewModel.retryJob(job.mediaId) })
                 }
             }
@@ -436,3 +436,7 @@ private fun LibraryTile(
         )
     }
 }
+
+/** Older versions saved technical messages, which help nobody on this screen. */
+private fun com.peekit.core.data.db.JobWithMedia.friendlyError(): String =
+    errorMessage?.takeIf { errorCode != "PROCESSING_ERROR" } ?: "Peekit could not read this file."

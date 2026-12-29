@@ -34,3 +34,7 @@ Thumbs.db
 # Made by .github/scripts/make-test-files.sh
 testfiles/
 logcat.txt
+
+# Made by .github/scripts/make-sample-library.sh
+samplelibrary/
+shots/

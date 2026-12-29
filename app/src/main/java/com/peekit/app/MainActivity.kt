@@ -46,6 +46,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.peekit.core.data.db.IndexJobDao
+import com.peekit.core.data.prefs.ENGINE_VERSION
 import com.peekit.core.data.prefs.UserPreferencesRepository
 import com.peekit.core.ui.components.PeekitBottomBar
 import com.peekit.core.ui.components.TopDestination
@@ -143,6 +144,12 @@ private fun PeekitRoot(
     }
 
     val loadedSettings = settings ?: return Box(modifier = Modifier.fillMaxSize())
+    LaunchedEffect(Unit) {
+        // After an update that reads files better, start again without being asked.
+        if (loadedSettings.onboardingComplete && indexJobDao.countFromOlderVersions(ENGINE_VERSION) > 0) {
+            processingScheduler.processNow()
+        }
+    }
     // Decided once. Working it out again when a setting changed rebuilt the whole screen stack.
     val startDestination = rememberSaveable {
         if (loadedSettings.onboardingComplete && currentMediaAccessLevel(context) != MediaAccessLevel.NONE) {

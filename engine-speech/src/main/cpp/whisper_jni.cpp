@@ -78,6 +78,17 @@ static std::string encodeWords(whisper_context* ctx, int iSegment) {
     flush();
     return words;
 }
+
+float meanTokenProbability(whisper_context* ctx, int iSegment) {
+    float sum = 0.0f;
+    int count = 0;
+    for (int t = 0; t < whisper_full_n_tokens(ctx, iSegment); ++t) {
+        if (whisper_full_get_token_id(ctx, iSegment, t) >= whisper_token_eot(ctx)) continue; // special tokens
+        sum += whisper_full_get_token_p(ctx, iSegment, t);
+        ++count;
+    }
+    return count > 0 ? sum / static_cast<float>(count) : 0.0f;
+}
 #endif
 
 extern "C" {
@@ -171,12 +182,14 @@ Java_com_peekit_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
         }
     }
 
-    const int rc = whisper_full(ctx, params, samples.data(), nSamples);
+    int rc = whisper_full(ctx, params, samples.data(), nSamples);
+    if (rc != 0) rc = whisper_full(ctx, params, samples.data(), nSamples);
     if (language != nullptr && langPtr != nullptr) {
         env->ReleaseStringUTFChars(language, langPtr);
     }
 
     if (rc != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "Peekit", "Speech was not read [code=WHISPER_%d]", rc);
         return env->NewObjectArray(0, stringClass, nullptr);
     }
 
@@ -190,6 +203,9 @@ Java_com_peekit_engine_speech_WhisperCppBridge_nativeTranscribeChunk(
         int64_t t0Ms = whisper_full_get_segment_t0(ctx, i) * 10;
         int64_t t1Ms = whisper_full_get_segment_t1(ctx, i) * 10;
         float noSpeech = whisper_full_get_segment_no_speech_prob(ctx, i);
+        // The model sometimes says "maybe nobody spoke" about a sentence that it heard clearly.
+        // Only believe that when it was unsure about the words as well.
+        if (noSpeech > 0.3f && meanTokenProbability(ctx, i) >= 0.6f) noSpeech = 0.3f;
         const char* text = whisper_full_get_segment_text(ctx, i);
         std::string words = encodeWords(ctx, i);
 
